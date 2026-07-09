@@ -47,44 +47,21 @@ This project uses **waf** buildsystem. If you have waf-related questions look ht
 
 ### Prerequisites
 
-- **WSL Ubuntu / Arch Linux** on Windows (vitasdk does not work with MSVC)
-- **vitasdk** installed at `/usr/local/vitasdk` (GCC 15.2.0 toolchain)
-- **Linux only** — no Windows-native build
+- **Linux** with vitasdk at `/usr/local/vitasdk`
+- **Python 3** + waf build system
 
 ### Build Steps
 
 ```bash
-# 1. Install vitasdk (if not already)
-#    Follow: https://vitasdk.org/
-
-# 2. Sync source to WSL native filesystem (MUCH faster)
-mkdir -p ~/srceng-vita
-rsync -a /mnt/g/CAP/srceng-vita/sourcevita-engine-master/ ~/srceng-vita/
-
-# 3. Configure
-cd ~/srceng-vita
+# 1. Configure
 export VITASDK=/usr/local/vitasdk
 python3 waf configure --vita -T debug --use-sdl=1 --togles
 
-# 4. Build the launcher
+# 2. Build
 python3 waf build --targets=hl2_launcher
-
-# 5. Output files
-ls -la build/launcher_main/
-#   eboot.bin  (main executable)
-#   hl2.vpk    (game archive, ~2.9MB)
-#   param.sfo  (metadata)
 ```
 
-### Deploy
-
-Copy `eboot.bin`, `param.sfo`, and `hl2.vpk` to Vita3K:
-
-```
-C:\Users\<user>\AppData\Roaming\Vita3K\Vita3K\ux0\app\HL2VITA01\
-```
-
-You also need the game content (`hl2/gameinfo.txt`, maps, models, materials) in the same directory.
+Output: `build/launcher_main/eboot.bin`, `build/launcher_main/hl2.vpk`
 
 ---
 
