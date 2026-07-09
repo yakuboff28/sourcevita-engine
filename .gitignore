@@ -1,0 +1,48 @@
+# Build output
+/build/
+/.lock-waf_*
+/waf3
+/waf3.bat
+
+# waf build system (downloads itself)
+/.waf3-*/
+
+# DirectX 9 SDK (not needed for Vita build)
+/dx9sdk/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Compiled object files
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.lo
+
+# VPK/Vita output
+*.velf
+*.velf.stripped
+*.vpk
+*.suprx
+
+# Vita3K test logs
+vita3k_*.log
+vita3k_*.log.err
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Python
+__pycache__/
+*.pyc
+*.pyo

@@ -1,0 +1,221 @@
+#! /usr/bin/env python
+# encoding: utf-8
+
+from waflib import Utils
+import os, struct
+
+top = '.'
+PROJECT_NAME = 'hl2_launcher'
+
+def options(opt):
+	# stub
+	return
+
+def configure(conf):
+	return
+
+def build(bld):
+	if bld.env.DEST_OS == 'android':
+		return
+
+	source = ['main.cpp']
+	includes = ['../public', '../public/tier0', '../public/tier1', '../common']
+	defines = []
+	libs = []
+
+	if bld.env.DEST_OS != 'win32':
+		libs += [ 'DL', 'LOG' ]
+	else:
+		libs += ['USER32', 'SHELL32']
+		source += ['launcher_main.rc']
+
+	linkflags = []
+	if bld.env.DEST_OS == 'vita':
+		libs += ['launcher', 'filesystem_stdio', 'vpklib', 'engine', 'datacache',
+		         'materialsystem', 'studiorender', 'vphysics', 'vguimatsurface', 'inputsystem',
+		         'soundemittersystem', 'scenefilecache', 'shaderapidx9',
+		         'vgui2']
+		source += ['vita_sbrk.cpp']
+		source += ['vita_glstubs.cpp']
+		source += ['vita_enginelink.cpp']
+		source += ['vita_datacachelink.cpp']
+		source += ['vita_shaderlink.cpp']
+		source += ['vita_syscall_stubs.cpp']
+		source += ['vita_vguilink.cpp']
+		source += ['vita_innergrouplink.cpp']
+		source += ['vita_gamestubs.cpp']
+		source += ['vita_stdiowrap.cpp']
+		source += ['../thirdparty/SDL-src/src/thread/vita/SDL_sysmutex.c']
+		source += [
+			'../build/vita_gl_objs/atitc_utils.o',
+			'../build/vita_gl_objs/blending.o',
+			'../build/vita_gl_objs/buffers.o',
+			'../build/vita_gl_objs/custom_shaders.o',
+			'../build/vita_gl_objs/debug.o',
+			'../build/vita_gl_objs/display_lists.o',
+			'../build/vita_gl_objs/draw.o',
+			'../build/vita_gl_objs/eac_utils.o',
+			'../build/vita_gl_objs/egl.o',
+			'../build/vita_gl_objs/etc1_utils.o',
+			'../build/vita_gl_objs/etc_utils.o',
+			'../build/vita_gl_objs/expression.o',
+			'../build/vita_gl_objs/ffp.o',
+			'../build/vita_gl_objs/framebuffers.o',
+			'../build/vita_gl_objs/get_info.o',
+			'../build/vita_gl_objs/glsl_utils.o',
+			'../build/vita_gl_objs/gpu_utils.o',
+			'../build/vita_gl_objs/gxm.o',
+			'../build/vita_gl_objs/gxm_utils.o',
+			'../build/vita_gl_objs/lookup.o',
+			'../build/vita_gl_objs/matrices.o',
+			'../build/vita_gl_objs/mem_utils.o',
+			'../build/vita_gl_objs/misc.o',
+			'../build/vita_gl_objs/preprocessor.o',
+			'../build/vita_gl_objs/splashscreen.o',
+			'../build/vita_gl_objs/tests.o',
+			'../build/vita_gl_objs/texture_callbacks.o',
+			'../build/vita_gl_objs/texture_swizzler.o',
+			'../build/vita_gl_objs/textures.o',
+			'../build/vita_gl_objs/vgl.o',
+		]
+		linkflags = [
+			'-Wl,--allow-multiple-definition',
+			'-Wl,--wrap=exit',
+			'-Wl,--wrap=abort',
+			'-Wl,--wrap=pthread_mutex_init',
+			'-Wl,--wrap=pthread_mutex_destroy',
+			'-Wl,--wrap=pthread_mutex_lock',
+			'-Wl,--wrap=pthread_mutex_trylock',
+			'-Wl,--wrap=pthread_mutex_unlock',
+			'-Wl,--wrap=SDL_GL_MakeCurrent',
+			'-Wl,--wrap=SDL_GL_CreateContext',
+			'-Wl,--wrap=SDL_GL_DeleteContext',
+			'-Wl,--wrap=SDL_GL_SetAttribute',
+			'-Wl,--wrap=SDL_GL_GetAttribute',
+			'-Wl,--wrap=SDL_GL_SwapWindow',
+			'-Wl,--wrap=SDL_GL_SetSwapInterval',
+			'-Wl,--wrap=SDL_GL_GetSwapInterval',
+			'-Wl,--wrap=fopen',
+			'-Wl,--wrap=fread',
+			'-Wl,--wrap=fwrite',
+			'-Wl,--wrap=fclose',
+			'-Wl,--wrap=fseek',
+			'-Wl,--wrap=ftell',
+			'-Wl,--wrap=feof',
+			'-Wl,--wrap=ferror',
+			'-lpng',
+			'-L/mnt/g/CAP/srceng-vita/source-vita-main/build/lib',
+			'-lbz2',
+			'-lvitashark',
+			'-lSceShaccCgExt',
+		]
+
+	install_path = bld.env.BINDIR
+	tg = bld(
+		source   = source,
+		target   = PROJECT_NAME,
+		name     = PROJECT_NAME,
+		features = 'c cxx cxxprogram',
+		includes = includes,
+		defines  = defines,
+		use      = libs,
+		linkflags = linkflags if bld.env.DEST_OS == 'vita' else [],
+		install_path = install_path,
+		subsystem = bld.env.MSVC_SUBSYSTEM,
+		idx      = bld.get_taskgen_count()
+	)
+
+	if bld.env.DEST_OS == 'vita':
+		vita_prefix = os.environ.get('VITASDK', '/usr/local/vitasdk')
+		build_dir = tg.path.get_bld().abspath()
+		elf_path = os.path.join(build_dir, tg.target)
+		eboot_path = os.path.join(build_dir, 'eboot.bin')
+		sfo_path = os.path.join(build_dir, 'param.sfo')
+		vpk_path = os.path.join(build_dir, 'hl2.vpk')
+
+		# Register post-build hook to generate SFO, eboot.bin, and VPK
+		def pack_vpk(ctx):
+			mksfoex = os.path.join(vita_prefix, 'bin/vita-mksfoex')
+			elf_create = os.path.join(vita_prefix, 'bin/vita-elf-create')
+			fself = os.path.join(vita_prefix, 'bin/vita-make-fself')
+			pack = os.path.join(vita_prefix, 'bin/vita-pack-vpk')
+			objcopy = os.path.join(vita_prefix, 'bin/arm-vita-eabi-objcopy')
+			stripped_elf = elf_path + '.stripped'
+			velf_path = elf_path + '.velf'
+
+			# Step 1: Strip relocation sections (unsupported by vita-elf-create)
+			ctx.cmd_and_log([
+				objcopy,
+				'-R', '.rel.text',
+				'-R', '.rel.data.rel.ro',
+				'-R', '.rel.rodata',
+				'-R', '.rel.data',
+				'-R', '.rel.init_array',
+				'-R', '.rel.fini_array',
+				'-R', '.rel.ARM.exidx',
+				'-R', '.rel.debug_aranges',
+				'-R', '.rel.debug_info',
+				'-R', '.rel.debug_line',
+				'-R', '.rel.debug_frame',
+				'-R', '.rel.debug_loc',
+				'-R', '.rel.debug_ranges',
+				elf_path, stripped_elf
+			], quiet=3)
+
+			# Step 2: Create VELF (try -e for dynamic, -s for static)
+			ctx.cmd_and_log([elf_create, '-s', stripped_elf, velf_path], quiet=3)
+
+			# Step 3: Generate base SFO using official tool
+			ctx.cmd_and_log([mksfoex, 'HL2', sfo_path], quiet=3)
+
+			# Patch TITLE and TITLE_ID in the SFO
+			with open(sfo_path, 'r+b') as f:
+				data = f.read()
+				num = struct.unpack('<I', data[16:20])[0]
+				key_ofs = struct.unpack('<I', data[8:12])[0]
+				data_ofs = struct.unpack('<I', data[12:16])[0]
+
+				for i in range(num):
+					base = 20 + i * 16
+					k_off = struct.unpack('<H', data[base:base+2])[0]
+					fmt = struct.unpack('<H', data[base+2:base+4])[0]
+					end = data.index(b'\x00', key_ofs + k_off)
+					name = data[key_ofs + k_off:end].decode('ascii')
+
+					if name == 'TITLE':
+						new_val = b'Half-Life 2\x00'
+						pmax = struct.unpack('<I', data[base+8:base+12])[0]
+						d_off = struct.unpack('<I', data[base+12:base+16])[0]
+						if len(new_val) <= pmax:
+							f.seek(data_ofs + d_off)
+							f.write(new_val)
+							f.seek(base + 4)
+							f.write(struct.pack('<I', len(new_val)))
+
+					if name == 'TITLE_ID':
+						new_val = b'HL2VITA01\x00'
+						pmax = struct.unpack('<I', data[base+8:base+12])[0]
+						d_off = struct.unpack('<I', data[base+12:base+16])[0]
+						if len(new_val) <= pmax:
+							f.seek(data_ofs + d_off)
+							f.write(new_val)
+							f.seek(base + 4)
+							f.write(struct.pack('<I', len(new_val)))
+
+				if name == 'EBOOT_APP_MEMSIZE':
+					d_off = struct.unpack('<I', data[base+12:base+16])[0]
+					f.seek(data_ofs + d_off)
+					f.write(struct.pack('<I', 0x10000000))  # 256 MB
+
+				if name == 'EBOOT_PHY_MEMSIZE':
+					d_off = struct.unpack('<I', data[base+12:base+16])[0]
+					f.seek(data_ofs + d_off)
+					f.write(struct.pack('<I', 0x10000000))  # 256 MB
+
+			# Step 4: Create eboot.bin from SELF (compressed, no ASLR)
+			ctx.cmd_and_log([fself, '-c', '-na', velf_path, eboot_path], quiet=3)
+
+			# Step 5: Pack VPK
+			ctx.cmd_and_log([pack, '-s', sfo_path, '-b', eboot_path, vpk_path], quiet=3)
+		bld.add_post_fun(pack_vpk)
+
