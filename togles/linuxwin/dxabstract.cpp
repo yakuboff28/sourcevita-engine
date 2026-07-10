@@ -2476,7 +2476,9 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 				// glmParams.m_modeIndex  hmmmmm, client doesn't give us a mode number, just a resolution..
 		#endif
 	
+	printf( "[VITA_TRACE] Create: before NewContext\n" );
 	m_ctx = GLMgr::aGLMgr()->NewContext( this, &glmParams );
+	printf( "[VITA_TRACE] Create: after NewContext, m_ctx=%p\n", (void*)m_ctx );
 	if (!m_ctx)
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Create (error out)"));
@@ -2484,15 +2486,20 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	}
 	
 	// make an FBO to draw into and activate it.
-	m_ctx->m_drawingFBO = m_ctx->NewFBO();					
+	printf( "[VITA_TRACE] Create: before NewFBO\n" );
+	m_ctx->m_drawingFBO = m_ctx->NewFBO();
+	printf( "[VITA_TRACE] Create: after NewFBO, drawingFBO=%p\n", (void*)m_ctx->m_drawingFBO );					
 				
 	// bind it to context.  will receive attachments shortly.
+	printf( "[VITA_TRACE] Create: before BindFBOToCtx\n" );
 	m_ctx->BindFBOToCtx( m_ctx->m_drawingFBO, GL_FRAMEBUFFER );
+	printf( "[VITA_TRACE] Create: after BindFBOToCtx\n" );
 	
 	m_bFBODirty = false;
 
 	m_pFBOs = new CGLMFBOMap();
 	m_pFBOs->SetLessFunc( RenderTargetState_t::LessFunc );
+	printf( "[VITA_TRACE] Create: before CreateRenderTarget\n" );
 
 	// we create two IDirect3DSurface9's.  These will be known as the internal render target 0 and the depthstencil.
 	
@@ -2517,9 +2524,11 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	}
 		// do not do an AddRef..
 
+	printf( "[VITA_TRACE] Create: after CreateRenderTarget, surface=%p\n", (void*)m_pDefaultColorSurface );
 	GLMPRINTF(("-X- IDirect3DDevice9::Create making color render target complete -> %08x", m_pDefaultColorSurface ));
 
 	GLMPRINTF(("-X- IDirect3DDevice9::Create setting color render target..."));
+	printf( "[VITA_TRACE] Create: before SetRenderTarget\n" );
 	result = this->SetRenderTarget(0, m_pDefaultColorSurface);
 	if (result != S_OK)
 	{
@@ -2527,10 +2536,12 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 		return result;
 	}
 	GLMPRINTF(("-X- IDirect3DDevice9::Create setting color render target complete."));
+	printf( "[VITA_TRACE] Create: after SetRenderTarget\n" );
 
 	Assert (m_params.m_presentationParameters.EnableAutoDepthStencil);
 
 	GLMPRINTF(("-X- IDirect3DDevice9::Create making depth-stencil..."));
+	printf( "[VITA_TRACE] Create: before CreateDepthStencilSurface\n" );
     result = CreateDepthStencilSurface(
 		m_params.m_presentationParameters.BackBufferWidth,			// width
 		m_params.m_presentationParameters.BackBufferHeight,			// height
@@ -2548,8 +2559,10 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	}
 		// do not do an AddRef here..
 
+	printf( "[VITA_TRACE] Create: after CreateDepthStencilSurface, ds=%p\n", (void*)m_pDefaultDepthStencilSurface );
 	GLMPRINTF(("-X- IDirect3DDevice9::Create making depth-stencil complete -> %08x", m_pDefaultDepthStencilSurface));
 	GLMPRINTF(("-X- Direct3DDevice9::Create setting depth-stencil render target..."));
+	printf( "[VITA_TRACE] Create: before SetDepthStencilSurface\n" );
 	result = this->SetDepthStencilSurface(m_pDefaultDepthStencilSurface);
 	if (result != S_OK)
 	{
@@ -2558,10 +2571,15 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 		return result;
 	}
 	GLMPRINTF(("-X- IDirect3DDevice9::Create setting depth-stencil render target complete."));
+	printf( "[VITA_TRACE] Create: after SetDepthStencilSurface\n" );
 
+	printf( "[VITA_TRACE] Create: before UpdateBoundFBO\n" );
 	UpdateBoundFBO();
+	printf( "[VITA_TRACE] Create: after UpdateBoundFBO\n" );
 
+	printf( "[VITA_TRACE] Create: before IsReady\n" );
 	bool ready = m_ctx->m_drawingFBO->IsReady();
+	printf( "[VITA_TRACE] Create: after IsReady, ready=%d\n", ready );
 	if (!ready)
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Create (error out)"));
@@ -2569,7 +2587,9 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	}
 
 	// this next part really needs to be inside GLMContext.. or replaced with D3D style viewport setup calls.
+	printf( "[VITA_TRACE] Create: before GenDebugFontTex\n" );
 	m_ctx->GenDebugFontTex();
+	printf( "[VITA_TRACE] Create: after GenDebugFontTex\n" );
 	
 	// blast the gl state mirror...
 	memset( &this->gl, 0, sizeof( this->gl ) );
@@ -2590,8 +2610,11 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	gl.m_CullFaceEnable		=	defCullFaceEnable;
 	gl.m_CullFrontFace		=	defCullFrontFace;
 		
+	printf( "[VITA_TRACE] Create: before FullFlushStates\n" );
 	FullFlushStates();
+	printf( "[VITA_TRACE] Create: after FullFlushStates\n" );
 	
+	printf( "[VITA_TRACE] Create: FULL COMPLETE, returning S_OK\n" );
 	GLMPRINTF(("<-X- IDirect3DDevice9::Create complete"));
 
 	// so GetClientRect can return sane answers

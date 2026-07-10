@@ -371,6 +371,7 @@ void glClearStencil(GLint s);
 GLuint glCreateShader(GLenum shaderType);
 void glShaderSource(GLuint shader, GLsizei count, const GLchar *const*string, const GLint *length);
 void glCompileShader(GLuint shader);
+void glLinkProgram(GLuint program);
 GLuint glCreateProgram(void);
 void glAttachShader(GLuint program, GLuint shader);
 void glDeleteShader(GLuint shader);
@@ -537,6 +538,7 @@ void *VoidFnPtrLookup_GlMgr(const char *fn, bool &okay, const bool bRequired, vo
     if (strcmp(fn, "glCreateShader") == 0)         return (void*)glCreateShader;
     if (strcmp(fn, "glShaderSource") == 0)         return (void*)glShaderSource;
     if (strcmp(fn, "glCompileShader") == 0)        return (void*)glCompileShader;
+    if (strcmp(fn, "glLinkProgram") == 0)          return (void*)glLinkProgram;
     if (strcmp(fn, "glCreateProgram") == 0)        return (void*)glCreateProgram;
     if (strcmp(fn, "glAttachShader") == 0)         return (void*)glAttachShader;
     if (strcmp(fn, "glDeleteShader") == 0)         return (void*)glDeleteShader;

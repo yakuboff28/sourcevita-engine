@@ -26,7 +26,7 @@ extern "C" int _write_r(struct _reent *reent, int fd, const char *ptr, int len)
 	return len;
 }
 
-#define HEAP_SIZE (256 * 1024 * 1024)
+#define HEAP_SIZE (384 * 1024 * 1024)
 #define SBRK_SIZE (4 * 1024 * 1024)
 static char heap_mem[HEAP_SIZE] __attribute__((aligned(16)));
 static uintptr_t heap_used = 0;

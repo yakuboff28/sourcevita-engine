@@ -2360,6 +2360,7 @@ static uint gPersistentBufferSize[kGLMNumBufferTypes] =
 
 GLMContext::GLMContext( IDirect3DDevice9 *pDevice, GLMDisplayParams *params )
 {
+	printf( "[VITA_TRACE] GLMContext constructor enter\n" );
 	m_nNumDirtySamplers = 0;
 
 	if( gGL->m_nDriverProvider == cGLDriverProviderARM )
@@ -2380,6 +2381,7 @@ GLMContext::GLMContext( IDirect3DDevice9 *pDevice, GLMDisplayParams *params )
 		m_bTexClientStorage = true;
 
 	GLMDebugPrintf( "GL sampler object usage: %s\n", m_bUseSamplerObjects ? "ENABLED" : "DISABLED" );
+	printf( "[VITA_TRACE] GLMContext: after sampler msg, gGL=%p\n", (void*)gGL );
 
 	m_nCurOwnerThreadId = ThreadGetCurrentId();
 	m_nThreadOwnershipReleaseCounter = 0;
@@ -2444,16 +2446,23 @@ GLMContext::GLMContext( IDirect3DDevice9 *pDevice, GLMDisplayParams *params )
 	uint					selWords	=	0;
 
 	memset( &m_caps, 0, sizeof( m_caps ) );
+	printf( "[VITA_TRACE] GLMContext: before GetDesiredPix...\n" );
 	GetDesiredPixelFormatAttribsAndRendererInfo( (uint**)&selAttribs, &selWords, &m_caps );
+	printf( "[VITA_TRACE] GLMContext: after GetDesiredPix..., m_nsctx=%p m_ctx=%p\n", (void*)m_nsctx, (void*)m_ctx );
 	uint selBytes = selWords * sizeof( uint ); selBytes;
 
 #if defined( USE_SDL )
+	printf( "[VITA_TRACE] GLMContext: calling GetGLContextForWindow...\n" );
 	m_ctx = (SDL_GLContext)GetGLContextForWindow( params ? (void*)params->m_focusWindow : NULL );
+	printf( "[VITA_TRACE] GLMContext: got m_ctx=%p, calling MakeCurrent\n", (void*)m_ctx );
 	MakeCurrent( true );
+	printf( "[VITA_TRACE] GLMContext: after MakeCurrent\n" );
 #else
 #error
 #endif
+	printf( "[VITA_TRACE] GLMContext: calling IncrementWindowRefCount\n" );
 	IncrementWindowRefCount();
+	printf( "[VITA_TRACE] GLMContext: after IncrementWindowRefCount\n" );
 
 	// If we're using GL_ARB_debug_output, go ahead and setup the callback here.
 	if ( CommandLine()->FindParm( "-gl_debug" ) ) 
