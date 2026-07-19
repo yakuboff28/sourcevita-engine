@@ -23,11 +23,18 @@
 #include <EGL/egl.h>
 #elif defined(TOGLES) && defined(PSVITA)
 #include <psp2/gxm.h>
+#include <vitashark.h>
 extern "C" {
 GLboolean vglInitExtended(int legacy_pool_size, int width, int height, int ram_threshold, SceGxmMultisampleMode msaa);
 void vglWaitVblankStart(GLboolean enable);
 void vglSwapBuffers(GLboolean has_commondialog);
 void *vglGetProcAddress(const char *name);
+void vglUseVramForUSSE(int enable);
+void vglUseExtraMem(int enable);
+void vglSetupRuntimeShaderCompiler(int opt_level, int use_fastmath, int use_fastprecision, int use_fastint);
+void vglSetupGarbageCollector(int priority, int affinity);
+void vglSetupScratchMemory(int scratch_for_dynamic, int scratch_for_stream);
+void vglSetupShaderPatcher(int buffer_mem_size, int vertex_usse_mem_size, int fragment_usse_mem_size);
 }
 #endif
 
@@ -517,7 +524,13 @@ InitReturnVal_t CSDLMgr::Init()
 	if (!SDL_WasInit(SDL_INIT_VIDEO))
 	{
 #ifdef PSVITA
-		vglInitExtended(0x800000, 1280, 720, 0x1000000, SCE_GXM_MULTISAMPLE_NONE);
+		vglUseVramForUSSE(1);
+		vglUseExtraMem(0);
+		vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, 1, 1, 1);
+		vglSetupGarbageCollector(64, 0);
+		vglSetupScratchMemory(1, 1);
+		vglSetupShaderPatcher(1024 * 1024, 1024 * 1024, 1024 * 1024);
+		vglInitExtended(0x800000, 960, 544, 0x1000000, SCE_GXM_MULTISAMPLE_NONE);
 		vglWaitVblankStart(GL_TRUE);
 #else
 		if (SDL_Init(SDL_INIT_VIDEO) == -1)

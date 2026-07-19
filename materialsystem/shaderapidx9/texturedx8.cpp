@@ -24,6 +24,7 @@
 #include "tier0/vprof.h"
 #include "vtf/vtf.h"
 #include "tier0/icommandline.h"
+#include "bitmap/imageformat.h"
 
 #include "tier0/memdbgon.h"
 
@@ -590,6 +591,10 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 	if ( FAILED( hr ) )
 		return;
 
+#ifdef PSVITA
+	printf( "[VITA_STEP] BlitSurfaceBits: after GetSurfaceFromTexture, pTextureLevel=%p\n", pTextureLevel );
+#endif
+
 	RECT			srcRect;
 	RECT			*pSrcRect = NULL;
 	D3DLOCKED_RECT	lockedRect;
@@ -688,8 +693,13 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 			if ( pSrcSurface->LockRect( &lockedRect, NULL, D3DLOCK_NOSYSLOCK ) == S_OK )
 			{
 				unsigned char *pImage = (unsigned char *)lockedRect.pBits;
+#ifdef PSVITA
+				ImageLoader::ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
+					pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
+#else
 				ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 					pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
+#endif
 				pSrcSurface->UnlockRect();
 			}
 			else
@@ -733,6 +743,10 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 	{
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - D3DLockRect", __FUNCTION__ );
 
+#ifdef PSVITA
+		printf( "[VITA_STEP] BlitSurfaceBits: before LockRect, pTextureLevel=%p\n", pTextureLevel );
+#endif
+
 		// lock the region (could be the full surface or less)
 		if ( FAILED( pTextureLevel->LockRect( &lockedRect, &srcRect, D3DLOCK_NOSYSLOCK ) ) )
 		{
@@ -745,14 +759,40 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 	{
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - ConvertImageFormat", __FUNCTION__ );
 
+#ifdef PSVITA
+		printf( "[VITA_STEP] BlitSurfaceBits: after LockRect, pTexture=%p pSrcData=%p srcFmt=%d nW=%d nH=%d\n",
+			info.m_pTexture, info.m_pSrcData, info.m_SrcFormat, info.m_nWidth, info.m_nHeight );
+#endif
+
 		// garymcthack : need to make a recording command for this.
 		ImageFormat dstFormat = GetImageFormat( info.m_pTexture );
+
+#ifdef PSVITA
+		printf( "[VITA_STEP] BlitSurfaceBits: dstFormat=%d, calling ConvertImageFormat\n", dstFormat );
+#endif
+
 		unsigned char *pImage = (unsigned char *)lockedRect.pBits;
-		ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
+#ifdef PSVITA
+		if ( !info.m_pSrcData )
+		{
+			printf( "[VITA_STEP] BlitSurfaceBits: WARNING pSrcData is NULL, skipping ConvertImageFormat\n" );
+		}
+		else
+#endif
+		{
+#ifdef PSVITA
+		ImageLoader::ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
+						pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
+		printf( "[VITA_CONVERT] AFTER ConvertImageFormat return (in BlitSurfaceBits)\n" );
+#else
+			ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 							pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
+#endif
+		}
 	}
 
 #ifndef RECORD_TEXTURES
+	printf( "[VITA_CONVERT] BEFORE RECORD_COMMAND\n" );
 	RECORD_COMMAND( DX8_UNLOCK_TEXTURE, 4 );
 	RECORD_INT( info.m_TextureHandle );
 	RECORD_INT( info.m_nCopy );
@@ -763,12 +803,14 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 	{
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - UnlockRect", __FUNCTION__ );
 
+#ifndef PSVITA
 		if ( FAILED( pTextureLevel->UnlockRect() ) ) 
 		{
 			Warning( "CShaderAPIDX8::BlitTextureBits: couldn't unlock texture rect\n" );
 			pTextureLevel->Release();
 			return;
 		}
+#endif
 	}
 
 	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - pTextureLevel->Release", __FUNCTION__ );
@@ -820,7 +862,11 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 		ImageLoader::PreConvertSwapImageData( (unsigned char*)info.m_pSrcData, srcSize, info.m_SrcFormat, info.m_nWidth, srcStride );
 
 		// slow conversion operation
+#ifdef PSVITA
+		if ( !ImageLoader::ConvertImageFormat( 
+#else
 		if ( !ShaderUtil()->ConvertImageFormat( 
+#endif
 				info.m_pSrcData,
 				info.m_SrcFormat,
 				(unsigned char*)formatConvertMemory.Base(),
@@ -979,8 +1025,13 @@ static void BlitVolumeBits( TextureLoadInfo_t &info, int xOffset, int yOffset, i
 	// garymcthack : need to make a recording command for this.
 	ImageFormat dstFormat = GetImageFormat( info.m_pTexture );
 	unsigned char *pImage = (unsigned char *)lockedBox.pBits;
+#ifdef PSVITA
+	ImageLoader::ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
+						pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedBox.RowPitch );
+#else
 	ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 						pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedBox.RowPitch );
+#endif
 
 #ifndef RECORD_TEXTURES
 	RECORD_COMMAND( DX8_UNLOCK_TEXTURE, 4 );
@@ -1313,6 +1364,10 @@ void LoadTextureFromVTF( TextureLoadInfo_t &info, IVTFTexture* pVTF, int iVTFFra
 {
 	TM_ZONE_DEFAULT( TELEMETRY_LEVEL0 );
 
+#ifdef PSVITA
+	printf( "[VITA_STEP] LoadTextureFromVTF: ENTER pTex=%p\n", info.m_pTexture );
+#endif
+
 	if ( !info.m_pTexture || info.m_pTexture->GetType() != D3DRTYPE_TEXTURE )
 	{
 		Assert( 0 );
@@ -1320,6 +1375,10 @@ void LoadTextureFromVTF( TextureLoadInfo_t &info, IVTFTexture* pVTF, int iVTFFra
 	}
 
 	IDirect3DTexture9 *pTex = static_cast<IDirect3DTexture9*>( info.m_pTexture );
+
+#ifdef PSVITA
+	printf( "[VITA_STEP] LoadTextureFromVTF: before GetLevelDesc, pTex=%p\n", pTex );
+#endif
 
 	D3DSURFACE_DESC desc;
 	{
@@ -1331,12 +1390,25 @@ void LoadTextureFromVTF( TextureLoadInfo_t &info, IVTFTexture* pVTF, int iVTFFra
 		}
 	}
 
+#ifdef PSVITA
+	printf( "[VITA_STEP] LoadTextureFromVTF: before GetLevelCount\n" );
+#endif
+
 	int iMipCount = pTex->GetLevelCount();
+
+#ifdef PSVITA
+	printf( "[VITA_STEP] LoadTextureFromVTF: after GetLevelCount, iMipCount=%d\n", iMipCount );
+#endif
+
 	if ( pVTF->Depth() != 1 || pVTF->Width() != (int)desc.Width || pVTF->Height() != (int)desc.Height || pVTF->MipCount() < iMipCount || pVTF->FaceCount() <= (int)info.m_CubeFaceID )
 	{
 		Warning( "LoadTextureFromVTF: VTF dimensions do not match texture\n" );
 		return;
 	}
+
+#ifdef PSVITA
+	printf( "[VITA_STEP] LoadTextureFromVTF: dims match, copying mipInfo\n" );
+#endif
 
 	// Info may have a cube face ID if we are falling back to 2D sphere map support
 	TextureLoadInfo_t mipInfo = info;
@@ -1369,7 +1441,13 @@ void LoadTextureFromVTF( TextureLoadInfo_t &info, IVTFTexture* pVTF, int iVTFFra
 	// (For example, we chop off the bottom of the mipmap pyramid at 32x32--that is reflected in iMipCount, so 
 	// honor that here).
 	int finest = 0, coarsest = 0;
+#ifdef PSVITA
+	printf( "[VITA_STEP] LoadTextureFromVTF: before GetMipmapRange\n" );
+#endif
 	pVTF->GetMipmapRange( &finest, &coarsest );
+#ifdef PSVITA
+	printf( "[VITA_STEP] LoadTextureFromVTF: after GetMipmapRange finest=%d coarsest=%d\n", finest, coarsest );
+#endif
 	finest = Min( finest, iMipCount - 1 );
 	coarsest = Min( coarsest, iMipCount - 1 );
 	Assert( finest <= coarsest && coarsest < iMipCount );
@@ -1378,6 +1456,9 @@ void LoadTextureFromVTF( TextureLoadInfo_t &info, IVTFTexture* pVTF, int iVTFFra
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - BlitTextureBits", __FUNCTION__ );
 		for ( int iMip = finest; iMip <= coarsest; ++iMip )
 		{
+#ifdef PSVITA
+			printf( "[VITA_STEP] LoadTextureFromVTF: blit mip=%d\n", iMip );
+#endif
 			int w, h, d;
 			pVTF->ComputeMipLevelDimensions( iMip, &w, &h, &d );
 			mipInfo.m_nLevel = iMip;
@@ -1387,7 +1468,13 @@ void LoadTextureFromVTF( TextureLoadInfo_t &info, IVTFTexture* pVTF, int iVTFFra
 
 			tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - BlitTextureBits - %d", __FUNCTION__, iMip );
 
+#ifdef PSVITA
+			printf( "[VITA_STEP] LoadTextureFromVTF: calling BlitTextureBits mip=%d\n", iMip );
+#endif
 			BlitTextureBits( mipInfo, 0, 0, 0 );
+#ifdef PSVITA
+			printf( "[VITA_STEP] LoadTextureFromVTF: after BlitTextureBits mip=%d\n", iMip );
+#endif
 		}
 	}
 

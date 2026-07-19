@@ -1199,6 +1199,9 @@ void CEngineAPI::SetStartupInfo( StartupInfo_t &info )
 //-----------------------------------------------------------------------------
 InitReturnVal_t CEngineAPI::Init() 
 {
+#ifdef PSVITA
+	printf("[VITA_SEQ] CEngineAPI::Init entered\n");
+#endif
 	if ( CommandLine()->FindParm( "-sv_benchmark" ) != 0 )
 	{
 		Plat_SetBenchmarkMode( true );
@@ -1222,6 +1225,9 @@ InitReturnVal_t CEngineAPI::Init()
 
 	// This creates the videomode singleton object, it doesn't depend on the registry
 	VideoMode_Create();
+#ifdef PSVITA
+	printf("[VITA_SEQ] VideoMode_Create done, calling OnStartup\n");
+#endif
 
 	// Initialize the editor hwnd to render into
 	m_hEditorHWnd = NULL;
@@ -1229,10 +1235,19 @@ InitReturnVal_t CEngineAPI::Init()
 	// One-time setup
 	// FIXME: OnStartup + OnShutdown should be removed + moved into the launcher
 	// or the launcher code should be merged into the engine into the code in OnStartup/OnShutdown
+#ifdef PSVITA
+	printf("[VITA_SEQ] Before OnStartup\n");
+#endif
 	if ( !OnStartup( m_StartupInfo.m_pInstance, m_StartupInfo.m_pInitialMod ) )
 	{
+#ifdef PSVITA
+		printf("[VITA_SEQ] OnStartup FAILED, calling HandleSetModeError\n");
+#endif
 		return HandleSetModeError();
 	}
+#ifdef PSVITA
+	printf("[VITA_SEQ] After OnStartup, returning INIT_OK\n");
+#endif
 
 	return INIT_OK; 
 }
@@ -1542,6 +1557,9 @@ bool bIdle = true;
 	long lIdleCount = 0;
 
 	// Main message pump
+#ifdef PSVITA
+	printf("[VITA_SEQ] MainLoop: entering first iteration\n");
+#endif
 	while ( true )
 	{
 // Pump messages unless someone wants to quit
@@ -1663,20 +1681,29 @@ bool CEngineAPI::OnStartup( void *pInstance, const char *pStartupModName )
 
 	// This has to happen before CreateGameWindow to set up the instance
 	// for use by the code that creates the window
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: before game->Init\n");
+#endif
 	if ( !game->Init( pInstance ) )
 	{
 		goto onStartupError;
 	}
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: after game->Init, before videomode->Init\n");
+#endif
 
 	// Try to create the window
 	COM_TimestampedLog( "videomode->Init" );
 
 	// This needs to be after Shader_Init and registry->Init
 	// This way mods can have different default video settings
-if ( !videomode->Init( ) )
+	if ( !videomode->Init( ) )
 	{
 		goto onStartupShutdownGame;
 	}
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: after videomode->Init, before InitRegistry\n");
+#endif
 
 	// We need to access the registry to get various settings (specifically,
 	// InitMaterialSystemConfig requires it).
@@ -1684,18 +1711,36 @@ if ( !videomode->Init( ) )
 	{
 		goto onStartupShutdownVideoMode;
 	}
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: after InitRegistry, before ModInit\n");
+#endif
 
 	materials->ModInit();
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: after ModInit\n");
+#endif
 
 	// Setup the material system config record, CreateGameWindow depends on it
 	// (when we're running stand-alone)
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: before InitMaterialSystemConfig\n");
+#endif
 	InitMaterialSystemConfig( InEditMode() );
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: after InitMaterialSystemConfig\n");
+#endif
 
 #if defined( _X360 )
 	XBX_NotifyCreateListener( XNOTIFY_SYSTEM|XNOTIFY_LIVE|XNOTIFY_XMP );
 #endif
 
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: before ShutdownRegistry\n");
+#endif
 	ShutdownRegistry();
+#ifdef PSVITA
+	printf("[VITA_SEQ] OnStartup: after ShutdownRegistry, returning true\n");
+#endif
 	return true;
 
 	// Various error conditions
@@ -1776,10 +1821,22 @@ bool CEngineAPI::ModInit( const char *pModName, const char *pGameDir )
 
 	// Create the game window now that we have a search path
 	// FIXME: Deal with initial window width + height better
+#ifdef PSVITA
+	printf("[VITA_SEQ] ModInit: before CreateGameWindow(%d, %d, %d)\n",
+		g_pMaterialSystemConfig->m_VideoMode.m_Width,
+		g_pMaterialSystemConfig->m_VideoMode.m_Height,
+		bWindowed);
+#endif
 	if ( !videomode || !videomode->CreateGameWindow( g_pMaterialSystemConfig->m_VideoMode.m_Width, g_pMaterialSystemConfig->m_VideoMode.m_Height, bWindowed ) )
 	{
+#ifdef PSVITA
+		printf("[VITA_SEQ] ModInit: CreateGameWindow FAILED\n");
+#endif
 		return false;
 	}
+#ifdef PSVITA
+	printf("[VITA_SEQ] ModInit: CreateGameWindow OK\n");
+#endif
 
 	return true;
 }
@@ -1854,7 +1911,13 @@ int CEngineAPI::RunListenServer()
 
 		// Store off the app system factory...
 		g_AppSystemFactory = modAppSystemGroup.GetFactory();
+#ifdef PSVITA
+		printf("[VITA_SEQ] RunListenServer: before modAppSystemGroup.Run()\n");
+#endif
 nRunResult = modAppSystemGroup.Run();
+#ifdef PSVITA
+		printf("[VITA_SEQ] RunListenServer: after modAppSystemGroup.Run() = %d\n", nRunResult);
+#endif
 
 		g_AppSystemFactory = NULL;
 
@@ -1866,6 +1929,12 @@ nRunResult = modAppSystemGroup.Run();
 		videomode->SetGameWindow( NULL );
 #endif
 	}
+#ifdef PSVITA
+	else
+	{
+		printf("[VITA_SEQ] RunListenServer: ModInit FAILED\n");
+	}
+#endif
 
 	// Closes down things that were set up in OnStartup
 	// FIXME: OnStartup + OnShutdown should be removed + moved into the launcher

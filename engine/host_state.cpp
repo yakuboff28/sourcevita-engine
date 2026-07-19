@@ -360,6 +360,12 @@ void CHostState::State_NewGame()
 		{
 			if ( Host_NewGame( m_levelName, false, m_bBackgroundLevel ) )
 			{
+#ifdef PSVITA
+				// Force loading plaque to end so rendering can proceed
+				// (signon flow never completes on Vita because g_ClientDLL is NULL)
+				extern void SCR_EndLoadingPlaque(void);
+				SCR_EndLoadingPlaque();
+#endif
 				// succesfully started the new game
 				SetState( HS_RUN, true );
 				return;

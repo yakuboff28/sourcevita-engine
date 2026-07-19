@@ -382,7 +382,11 @@ void glGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei *length, GLcha
 void glBindAttribLocation(GLuint program, GLuint index, const GLchar *name);
 void glGetActiveUniform(GLuint program, GLuint index, GLsizei bufSize, GLsizei *length, GLint *size, GLenum *type, GLchar *name);
 void glGetActiveAttrib(GLuint program, GLuint index, GLsizei bufSize, GLsizei *length, GLint *size, GLenum *type, GLchar *name);
-void glReleaseShaderCompiler(void);
+    void glReleaseShaderCompiler(void);
+// Added 2026-07-12: functions that exist in vitaGL but were missing from stubs
+void glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void *indices, GLint baseVertex);
+void glClientActiveTexture(GLenum texture);
+void glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const void *data);
 }
 
 // ============================================================
@@ -459,8 +463,10 @@ void *VoidFnPtrLookup_GlMgr(const char *fn, bool &okay, const bool bRequired, vo
     if (strcmp(fn, "glReadPixels") == 0)           return (void*)glReadPixels;
     if (strcmp(fn, "glGenerateMipmap") == 0)       return (void*)glGenerateMipmap;
     if (strcmp(fn, "glTexSubImage2D") == 0)        return (void*)glTexSubImage2D;
+    if (strcmp(fn, "glCompressedTexImage2D") == 0) return (void*)glCompressedTexImage2D;
     // Rendering-critical functions
     if (strcmp(fn, "glActiveTexture") == 0)        return (void*)glActiveTexture;
+    if (strcmp(fn, "glClientActiveTexture") == 0)  return (void*)glClientActiveTexture;
     if (strcmp(fn, "glBindBufferBase") == 0)       return (void*)glBindBufferBase;
     if (strcmp(fn, "glBindBufferRange") == 0)      return (void*)glBindBufferRange;
     if (strcmp(fn, "glBindVertexArray") == 0)      return (void*)glBindVertexArray;
@@ -482,6 +488,7 @@ void *VoidFnPtrLookup_GlMgr(const char *fn, bool &okay, const bool bRequired, vo
     if (strcmp(fn, "glDrawArrays") == 0)           return (void*)glDrawArrays;
     if (strcmp(fn, "glDrawElements") == 0)         return (void*)glDrawElements;
     if (strcmp(fn, "glDrawRangeElements") == 0)    return (void*)glDrawRangeElements;
+    if (strcmp(fn, "glDrawRangeElementsBaseVertex") == 0) return (void*)glDrawRangeElementsBaseVertex;
     if (strcmp(fn, "glUniform1i") == 0)            return (void*)glUniform1i;
     if (strcmp(fn, "glUniform1f") == 0)            return (void*)glUniform1f;
     if (strcmp(fn, "glUniform2f") == 0)            return (void*)glUniform2f;

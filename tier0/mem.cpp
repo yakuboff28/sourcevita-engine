@@ -36,8 +36,25 @@ static int s_nBufCurSize = 0;
 static int s_nBufAllocSize = 0;
 static bool s_oomerror_called = false;
 
+#if defined(PSVITA)
+extern "C" void vita_log_write(const char *msg);
+extern "C" int sceClibSnprintf(char *buf, unsigned int size, const char *fmt, ...);
+#endif
+
 void MemAllocOOMError( size_t nSize )
 {
+#if defined(PSVITA)
+	{
+		char buf[192];
+		sceClibSnprintf(buf, sizeof(buf), "[VITA] MemAllocOOMError: %zu bytes ra0=0x%x ra1=0x%x ra2=0x%x ra3=0x%x\n",
+			nSize,
+			(unsigned)(uintptr_t)__builtin_return_address(0),
+			(unsigned)(uintptr_t)__builtin_return_address(1),
+			(unsigned)(uintptr_t)__builtin_return_address(2),
+			(unsigned)(uintptr_t)__builtin_return_address(3));
+		vita_log_write(buf);
+	}
+#endif
 	if ( !s_oomerror_called )
 	{
 		s_oomerror_called = true;

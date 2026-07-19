@@ -8,8 +8,10 @@
 #include "render_pch.h"
 #ifdef PSVITA
 #include <psp2/kernel/clib.h>
+#include <cstdio>
 extern "C" size_t vita_heap_used(void);
 extern "C" size_t vita_heap_avail(void);
+extern "C" void vita_log_write(const char *msg);
 #endif
 #include "common.h"
 #include "modelloader.h"
@@ -394,7 +396,18 @@ IModelLoader *modelloader = ( IModelLoader * )&g_ModelLoader;
 //-----------------------------------------------------------------------------
 dheader_t		s_MapHeader;
 
+extern "C" {
+	int sceIoOpen( const char *file, int flags, int mode );
+	int sceIoRead( int fd, void *data, unsigned int size );
+	int sceIoLseek32( int fd, int offset, int whence );
+	int sceIoClose( int fd );
+}
+
+#define SCE_O_RDONLY	0x0001
+#define SCE_SEEK_SET	0
+
 static FileHandle_t		s_MapFileHandle = FILESYSTEM_INVALID_HANDLE;
+static SceUID			s_fdDirect = -1;
 static char				s_szLoadName[128];
 static char				s_szMapName[128];
 static worldbrushdata_t	*s_pMap = NULL;
@@ -451,12 +464,60 @@ void CMapLoadHelper::Init( model_t *pMapModel, const char *loadname )
 		V_strcpy_safe( s_szMapName, pMapModel->strName );
 	}
 
+#if defined(PSVITA)
+	// Try filesystem with "GAME" search path
+	s_MapFileHandle = g_pFileSystem->OpenEx( s_szMapName, "rb", 0, "GAME" );
+	{
+		char buf[256];
+		sceClibSnprintf(buf, sizeof(buf), "[VITA] CMLH::Init: OpenEx(GAME) '%s' = %s\n", s_szMapName, s_MapFileHandle != FILESYSTEM_INVALID_HANDLE ? "OK" : "FAILED");
+		sceClibPrintf("%s", buf); vita_log_write(buf);
+	}
+	if ( s_MapFileHandle == FILESYSTEM_INVALID_HANDLE )
+	{
+		// Fallback: try direct fopen with absolute path (bypasses filesystem search path resolution)
+		char absPath[MAX_PATH];
+		Q_snprintf(absPath, sizeof(absPath), "app0:/hl2/%s", s_szMapName);
+		FILE *fp = fopen(absPath, "rb");
+		{
+			char buf[256];
+			sceClibSnprintf(buf, sizeof(buf), "[VITA] CMLH::Init: fopen '%s' = %s\n", absPath, fp ? "OK" : "FAILED");
+			sceClibPrintf("%s", buf); vita_log_write(buf);
+		}
+		if (fp)
+		{
+			dheader_t hdr;
+			if (fread(&hdr, sizeof(hdr), 1, fp) == 1 && hdr.ident == IDBSPHEADER)
+			{
+				fseek(fp, 0, SEEK_END);
+				long fileSize = ftell(fp);
+				fseek(fp, 0, SEEK_SET);
+				void *buf = malloc(fileSize);
+				if (buf && fread(buf, fileSize, 1, fp) == 1)
+				{
+					s_MapBuffer.SetExternalBuffer(buf, fileSize, fileSize);
+					s_MapHeader = hdr;
+					s_MapVersion = hdr.version;
+					V_strcpy_safe(s_szLoadName, loadname);
+					if (0 == g_ServerGlobalVariables.mapversion)
+						g_ServerGlobalVariables.mapversion = hdr.mapRevision;
+					fclose(fp);
+					return;
+				}
+				free(buf);
+			}
+			fclose(fp);
+		}
+		Host_Error( "CMapLoadHelper::Init, unable to open %s\n", s_szMapName );
+		return;
+	}
+#else
 	s_MapFileHandle = g_pFileSystem->OpenEx( s_szMapName, "rb", IsX360() ? FSOPEN_NEVERINPACK : 0, IsX360() ? "GAME" : NULL );
 	if ( s_MapFileHandle == FILESYSTEM_INVALID_HANDLE )
 	{
 		Host_Error( "CMapLoadHelper::Init, unable to open %s\n", s_szMapName );
 		return;
 	}
+#endif
 
 	g_pFileSystem->Read( &s_MapHeader, sizeof( dheader_t ), s_MapFileHandle );
 	if ( s_MapHeader.ident != IDBSPHEADER )
@@ -543,35 +604,61 @@ void CMapLoadHelper::Init( model_t *pMapModel, const char *loadname )
 	}
 
 #ifdef PSVITA
-	// Only load entire BSP into memory for the main model init (pMapModel != NULL),
-	// not for CM_LoadMap's HDR/collision pre-pass (pMapModel == NULL).
-	if ( pMapModel )
+	// Open a direct fd via sceIo to bypass VPK filesystem (which crashes via newlib TLS).
+	// If sceIoOpen fails, try to load entire BSP into memory via filesystem to avoid lump-by-lump read cache.
 	{
-		unsigned int nFileSize = g_pFileSystem->Size( s_MapFileHandle );
-		if ( nFileSize > 0 )
+		// Try multiple paths: relative (CWD=app dir on real HW) and absolute ux0:
+		char absPath[ MAX_PATH ];
+		int fd = -1;
+		// #1: relative path (CWD = ux0:app/HL2VITA01/ on real HW)
+		Q_snprintf( absPath, sizeof( absPath ), "hl2/%s", s_szMapName );
+		fd = sceIoOpen( absPath, SCE_O_RDONLY, 0 );
+		if ( fd < 0 )
 		{
-			void *pBspBuf = malloc( nFileSize );
-			if ( pBspBuf )
-			{
-				g_pFileSystem->Seek( s_MapFileHandle, 0, FILESYSTEM_SEEK_HEAD );
-				if ( g_pFileSystem->Read( pBspBuf, nFileSize, s_MapFileHandle ) > 0 )
-				{
-					s_MapBuffer.SetExternalBuffer( pBspBuf, nFileSize, nFileSize );
-				}
-				else
-				{
-					free( pBspBuf );
-					Host_Error( "CMapLoadHelper::Init, failed to read entire BSP\n" );
-					return;
-				}
-			}
+			// #2: absolute ux0: path with hardcoded title ID
+			Q_snprintf( absPath, sizeof( absPath ), "ux0:app/HL2VITA01/hl2/%s", s_szMapName );
+			fd = sceIoOpen( absPath, SCE_O_RDONLY, 0 );
+		}
+		if ( fd < 0 )
+		{
+			// #3: data path (beta layout)
+			Q_snprintf( absPath, sizeof( absPath ), "ux0:data/TheOrangeBox/hl2/%s", s_szMapName );
+			fd = sceIoOpen( absPath, SCE_O_RDONLY, 0 );
+		}
+		{
+			char logbuf[512];
+			sceClibSnprintf( logbuf, sizeof(logbuf), "[VITA] CMLH::Init: sceIoOpen('%s') = %d\n", absPath, fd );
+			sceClibPrintf( "%s", logbuf ); vita_log_write( logbuf );
+		}
+
+		if ( fd >= 0 )
+		{
+			s_fdDirect = fd;
 			g_pFileSystem->Close( s_MapFileHandle );
 			s_MapFileHandle = FILESYSTEM_INVALID_HANDLE;
 		}
-		else
+		else if ( pMapModel )
 		{
-			Host_Error( "CMapLoadHelper::Init, unable to get BSP file size\n" );
-			return;
+			// sceIoOpen failed — try to load entire BSP into memory to avoid read cache
+			unsigned int nFileSize = g_pFileSystem->Size( s_MapFileHandle );
+			if ( nFileSize > 0 )
+			{
+				void *pBspBuf = malloc( nFileSize );
+				if ( pBspBuf )
+				{
+					g_pFileSystem->Seek( s_MapFileHandle, 0, FILESYSTEM_SEEK_HEAD );
+					if ( g_pFileSystem->Read( pBspBuf, nFileSize, s_MapFileHandle ) > 0 )
+					{
+						s_MapBuffer.SetExternalBuffer( pBspBuf, nFileSize, nFileSize );
+						g_pFileSystem->Close( s_MapFileHandle );
+						s_MapFileHandle = FILESYSTEM_INVALID_HANDLE;
+					}
+					else
+					{
+						free( pBspBuf );
+					}
+				}
+			}
 		}
 	}
 #endif
@@ -652,6 +739,12 @@ void CMapLoadHelper::Shutdown( void )
 			}
 		}
 		V_memset( &s_MapLumpFiles, 0, sizeof( s_MapLumpFiles ) );
+	}
+
+	if ( s_fdDirect >= 0 )
+	{
+		sceIoClose( s_fdDirect );
+		s_fdDirect = -1;
 	}
 
 	s_szLoadName[ 0 ] = 0;
@@ -856,43 +949,62 @@ CMapLoadHelper::CMapLoadHelper( int lumpToLoad )
 	else
 	{
 		sceClibPrintf("[VITA] CMLH: file I/O path\n");
-		if ( s_MapFileHandle == FILESYSTEM_INVALID_HANDLE )
+		if ( s_MapFileHandle == FILESYSTEM_INVALID_HANDLE && s_fdDirect < 0 )
 		{
 			Sys_Error( "Can't load map from invalid handle!!!" );
 		}
 
-		unsigned nOffsetAlign, nSizeAlign, nBufferAlign;
-		g_pFileSystem->GetOptimalIOConstraints( fileToUse, &nOffsetAlign, &nSizeAlign, &nBufferAlign );
-
-		bool bTryOptimal = ( m_nLumpOffset % 4 == 0 ); // Don't return badly aligned data
-		unsigned int alignedOffset = m_nLumpOffset;
-		unsigned int alignedBytesToRead = ( ( m_nLumpSize ) ? m_nLumpSize : 1 );
-
-		if ( bTryOptimal )
+		if ( s_fdDirect >= 0 )
 		{
-			alignedOffset = AlignValue( ( alignedOffset - nOffsetAlign ) + 1, nOffsetAlign );
-			alignedBytesToRead = AlignValue( ( m_nLumpOffset - alignedOffset ) + alignedBytesToRead, nSizeAlign );
+			sceClibPrintf("[VITA] CMLH: direct sceIo I/O path\n");
+			unsigned int bytesToRead = m_nLumpSize;
+			m_pRawData = (byte *)malloc( bytesToRead );
+			if ( !m_pRawData && bytesToRead )
+			{
+				Sys_Error( "Can't load lump %i, allocation of %i bytes failed!!!", lumpToLoad, bytesToRead + 1 );
+			}
+			if ( bytesToRead )
+			{
+				sceIoLseek32( s_fdDirect, m_nLumpOffset, SCE_SEEK_SET );
+				sceIoRead( s_fdDirect, m_pRawData, bytesToRead );
+				m_pData = m_pRawData;
+			}
 		}
-
-		sceClibPrintf("[VITA] CMLH: heap_used=%zu heap_avail=%zu alloc_size=%d\n", vita_heap_used(), vita_heap_avail(), alignedBytesToRead);
-		sceClibPrintf("[VITA] CMLH: AllocOptimalReadBuffer size=%d offset=%d\n", alignedBytesToRead, alignedOffset);
-		m_pRawData = (byte *)g_pFileSystem->AllocOptimalReadBuffer( fileToUse, alignedBytesToRead, alignedOffset );
-		sceClibPrintf("[VITA] CMLH: AllocOptimalReadBuffer result=%p\n", m_pRawData);
-		if ( !m_pRawData && m_nLumpSize )
+		else
 		{
-			sceClibPrintf("[VITA] CMLH: allocation failed, calling Sys_Error\n");
-			Sys_Error( "Can't load lump %i, allocation of %i bytes failed!!!", lumpToLoad, m_nLumpSize + 1 );
-		}
+			unsigned nOffsetAlign, nSizeAlign, nBufferAlign;
+			g_pFileSystem->GetOptimalIOConstraints( fileToUse, &nOffsetAlign, &nSizeAlign, &nBufferAlign );
 
-		if ( m_nLumpSize )
-		{
-			sceClibPrintf("[VITA] CMLH: Before Seek\n");
-			g_pFileSystem->Seek( fileToUse, alignedOffset, FILESYSTEM_SEEK_HEAD );
-			sceClibPrintf("[VITA] CMLH: Seek done, Before ReadEx\n");
-			g_pFileSystem->ReadEx( m_pRawData, alignedBytesToRead, alignedBytesToRead, fileToUse );
-			sceClibPrintf("[VITA] CMLH: ReadEx done\n");
-			m_pData = m_pRawData + ( m_nLumpOffset - alignedOffset );
-			sceClibPrintf("[VITA] CMLH: m_pData set to %p\n", m_pData);
+			bool bTryOptimal = ( m_nLumpOffset % 4 == 0 ); // Don't return badly aligned data
+			unsigned int alignedOffset = m_nLumpOffset;
+			unsigned int alignedBytesToRead = ( ( m_nLumpSize ) ? m_nLumpSize : 1 );
+
+			if ( bTryOptimal )
+			{
+				alignedOffset = AlignValue( ( alignedOffset - nOffsetAlign ) + 1, nOffsetAlign );
+				alignedBytesToRead = AlignValue( ( m_nLumpOffset - alignedOffset ) + alignedBytesToRead, nSizeAlign );
+			}
+
+			sceClibPrintf("[VITA] CMLH: heap_used=%zu heap_avail=%zu alloc_size=%d\n", vita_heap_used(), vita_heap_avail(), alignedBytesToRead);
+			sceClibPrintf("[VITA] CMLH: AllocOptimalReadBuffer size=%d offset=%d\n", alignedBytesToRead, alignedOffset);
+			m_pRawData = (byte *)g_pFileSystem->AllocOptimalReadBuffer( fileToUse, alignedBytesToRead, alignedOffset );
+			sceClibPrintf("[VITA] CMLH: AllocOptimalReadBuffer result=%p\n", m_pRawData);
+			if ( !m_pRawData && m_nLumpSize )
+			{
+				sceClibPrintf("[VITA] CMLH: allocation failed, calling Sys_Error\n");
+				Sys_Error( "Can't load lump %i, allocation of %i bytes failed!!!", lumpToLoad, m_nLumpSize + 1 );
+			}
+
+			if ( m_nLumpSize )
+			{
+				sceClibPrintf("[VITA] CMLH: Before Seek\n");
+				g_pFileSystem->Seek( fileToUse, alignedOffset, FILESYSTEM_SEEK_HEAD );
+				sceClibPrintf("[VITA] CMLH: Seek done, Before ReadEx\n");
+				g_pFileSystem->ReadEx( m_pRawData, alignedBytesToRead, alignedBytesToRead, fileToUse );
+				sceClibPrintf("[VITA] CMLH: ReadEx done\n");
+				m_pData = m_pRawData + ( m_nLumpOffset - alignedOffset );
+				sceClibPrintf("[VITA] CMLH: m_pData set to %p\n", m_pData);
+			}
 		}
 	}
 

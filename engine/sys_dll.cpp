@@ -28,6 +28,16 @@
 #include "quakedef.h"
 #include "igame.h"
 #include "errno.h"
+
+#if defined(PSVITA)
+extern "C" void vita_log_write(const char *msg);
+#include <psp2/kernel/clib.h>
+#endif
+
+#if defined(PSVITA)
+extern "C" void vita_log_write(const char *buf);
+extern "C" int sceClibSnprintf(char *, unsigned, const char *, ...);
+#endif
 #include "host.h"
 #include "profiling.h"
 #include "server.h"
@@ -479,6 +489,22 @@ void Sys_Error_Internal( bool bMinidump, const char *error, va_list argsList )
 	// We don't want global destructors in our process OR in any DLL to get executed.
 	// _exit() avoids calling global destructors in our module, but not in other DLLs.
 	TerminateProcess( GetCurrentProcess(), 100 );
+#elif defined(PSVITA)
+	{
+		vita_log_write("[VITA] Sys_Error: ");
+		vita_log_write(text);
+		vita_log_write("\n");
+		{
+			char buf[128];
+			sceClibSnprintf(buf, sizeof(buf), "[VITA] Sys_Error caller LR=0x%x\n", (unsigned)(uintptr_t)__builtin_return_address(0));
+			vita_log_write(buf);
+			sceClibSnprintf(buf, sizeof(buf), "[VITA] Sys_Error real_caller RA(1)=0x%x RA(2)=0x%x\n",
+				(unsigned)(uintptr_t)__builtin_return_address(1),
+				(unsigned)(uintptr_t)__builtin_return_address(2));
+			vita_log_write(buf);
+		}
+	}
+	_exit( 100 );
 #else
 	_exit( 100 );
 #endif

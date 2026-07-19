@@ -720,6 +720,9 @@ void Host_SetAudioState( const AudioState_t &audioState )
 
 bool Host_IsSinglePlayerGame( void )
 {
+#ifdef PSVITA
+	return true;
+#else
 	if ( sv.IsActive() )
 	{
 		return !sv.IsMultiplayer();
@@ -728,6 +731,7 @@ bool Host_IsSinglePlayerGame( void )
 	{
 		return cl.m_nMaxClients == 1;
 	}
+#endif
 }
 
 void CheckForFlushMemory( const char *pCurrentMapName, const char *pDestMapName )
@@ -2766,9 +2770,6 @@ void CheckSpecialCheatVars()
 void _Host_RunFrame_Render()
 {
 #ifndef SWDS
-#ifdef PSVITA
-	printf("[VITA] _Host_RunFrame_Render begin\n");
-#endif
 	VPROF( "_Host_RunFrame_Render" );
 	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "_Host_RunFrame_Render" );
 
@@ -2790,24 +2791,12 @@ void _Host_RunFrame_Render()
 	{
 		VPROF( "_Host_RunFrame_Render - UpdateScreen" );
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "_Host_RunFrame_Render - UpdateScreen" );
-#ifdef PSVITA
-		printf("[VITA] _Host_RunFrame_Render before Host_UpdateScreen\n");
-#endif
 		Host_UpdateScreen();
-#ifdef PSVITA
-		printf("[VITA] _Host_RunFrame_Render after Host_UpdateScreen\n");
-#endif
 	}
 	{
 		VPROF( "_Host_RunFrame_Render - CL_DecayLights" );
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "_Host_RunFrame_Render - CL_DecayLights" );
-#ifdef PSVITA
-		printf("[VITA] _Host_RunFrame_Render before CL_DecayLights\n");
-#endif
 		CL_DecayLights ();
-#ifdef PSVITA
-		printf("[VITA] _Host_RunFrame_Render after CL_DecayLights\n");
-#endif
 	}
 
 	g_HostTimes.EndFrameSegment( FRAME_SEGMENT_RENDER );
@@ -2815,9 +2804,7 @@ void _Host_RunFrame_Render()
 	saverestore->OnFrameRendered();
 
 #ifdef PSVITA
-	printf("[VITA] _Host_RunFrame_Render before Shader_SwapBuffers\n");
 	Shader_SwapBuffers();
-	printf("[VITA] _Host_RunFrame_Render after Shader_SwapBuffers\n");
 #endif
 
 #ifdef USE_SDL
@@ -3240,11 +3227,11 @@ for ( int tick = 0; tick < numticks; tick++ )
 
 				// process any asynchronous network traffic (TCP), set net_time
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame before NET_RunFrame\n");
+				// [VITA] _Host_RunFrame before NET_RunFrame\n");
 #endif
 				NET_RunFrame( now );
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame after NET_RunFrame\n");
+				// [VITA] _Host_RunFrame after NET_RunFrame\n");
 #endif
 
 				// Only send updates on final tick so we don't re-encode network data multiple times per frame unnecessarily
@@ -3268,11 +3255,11 @@ for ( int tick = 0; tick < numticks; tick++ )
 				// input processing
 				//-------------------
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame before _Host_RunFrame_Input\n");
+				// [VITA] _Host_RunFrame before _Host_RunFrame_Input\n");
 #endif
 				_Host_RunFrame_Input( prevremainder, bFinalTick );
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame after _Host_RunFrame_Input\n");
+				// [VITA] _Host_RunFrame after _Host_RunFrame_Input\n");
 #endif
 				prevremainder = 0;
 				//-------------------
@@ -3281,11 +3268,11 @@ for ( int tick = 0; tick < numticks; tick++ )
 				//
 				//-------------------
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame before _Host_RunFrame_Server\n");
+				// [VITA] _Host_RunFrame before _Host_RunFrame_Server\n");
 #endif
 				_Host_RunFrame_Server( bFinalTick );
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame after _Host_RunFrame_Server\n");
+				// [VITA] _Host_RunFrame after _Host_RunFrame_Server\n");
 #endif
 
 				// Additional networking ops for SPLITPACKET stuff (99.9% of the time this will be an empty list of work)
@@ -3297,14 +3284,14 @@ for ( int tick = 0; tick < numticks; tick++ )
 				//-------------------
 #ifndef SWDS
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame before _Host_RunFrame_Client\n");
+				// [VITA] _Host_RunFrame before _Host_RunFrame_Client\n");
 #endif
 				if ( !sv.IsDedicated() )
 				{
 					_Host_RunFrame_Client( bFinalTick );
 				}
 #ifdef PSVITA
-				printf("[VITA] _Host_RunFrame after _Host_RunFrame_Client\n");
+				// [VITA] _Host_RunFrame after _Host_RunFrame_Client\n");
 #endif
 
 				toolframework->Think( bFinalTick );
@@ -3313,7 +3300,7 @@ for ( int tick = 0; tick < numticks; tick++ )
 				host_idealtime += host_state.interval_per_tick;
 			}
 #ifdef PSVITA
-			printf("[VITA] _Host_RunFrame after tick loop\n");
+			// [VITA] _Host_RunFrame after tick loop\n");
 #endif
 			
 			// run HLTV if active
@@ -3544,21 +3531,21 @@ g_Log.RunFrame();
 			// rendering
 			//-------------------
 #ifdef PSVITA
-			printf("[VITA] _Host_RunFrame before _Host_RunFrame_Render\n");
+			// [VITA] _Host_RunFrame before _Host_RunFrame_Render\n");
 #endif
 _Host_RunFrame_Render();
 #ifdef PSVITA
-			printf("[VITA] _Host_RunFrame after _Host_RunFrame_Render\n");
+			// [VITA] _Host_RunFrame after _Host_RunFrame_Render\n");
 #endif
 //-------------------
 			// sound
 			//-------------------
 #ifdef PSVITA
-			printf("[VITA] _Host_RunFrame before _Host_RunFrame_Sound\n");
+			// [VITA] _Host_RunFrame before _Host_RunFrame_Sound\n");
 #endif
 			_Host_RunFrame_Sound();
 #ifdef PSVITA
-			printf("[VITA] _Host_RunFrame after _Host_RunFrame_Sound\n");
+			// [VITA] _Host_RunFrame after _Host_RunFrame_Sound\n");
 #endif
 
 			if ( g_bVCRSingleStep )
@@ -3656,7 +3643,10 @@ Host_Frame
 void Host_RunFrame( float time )
 {
 #ifdef PSVITA
-	printf("[VITA] Host_RunFrame\n");
+	static int frameCount = 0;
+	frameCount++;
+	if ((frameCount % 30) == 1)
+		printf("[VITA_SEQ] Host_RunFrame frame %d\n", frameCount);
 #endif
 	static  double	timetotal = 0;
 	static  int		timecount = 0;
@@ -4323,6 +4313,9 @@ TRACEINIT( Decal_Init(), Decal_Shutdown() );
 #if !defined( SWDS )
 	Host_ReadConfiguration();
 #endif
+#ifdef PSVITA
+	printf("[VITA] Host_Init Host_ReadConfiguration DONE\n");
+#endif
 #ifndef PSVITA
 	TRACEINIT( S_Init(), S_Shutdown() );
 #endif
@@ -4426,7 +4419,7 @@ CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	pRenderContext->SetNonInteractivePacifierTexture( NULL, 0, 0, 0 );
 
 #ifdef PSVITA
-	printf("[VITA] Host_Init END\n");
+	printf("[VITA] Host_Init END -> now entering MainLoop\n");
 #endif
 }
 

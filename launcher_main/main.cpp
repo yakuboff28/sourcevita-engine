@@ -34,6 +34,9 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/io/dirent.h>
+
+extern "C" void vita_log_startup(void);
 
 #endif
 
@@ -230,7 +233,7 @@ static void WaitForDebuggerConnect( int argc, char *argv[], int time )
 	int main( int argc, char *argv[] )
 {
 #ifdef PSVITA
-	// No getenv on Vita — skip.
+	vita_log_startup();
 #else
 	char ld_path[4196];
 	char *path = "bin/";

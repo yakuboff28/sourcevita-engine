@@ -655,6 +655,10 @@ inline const byte **CVertexBuffer::GetBufferDataPointerAddress( void )
 //-----------------------------------------------------------------------------
 inline int CVertexBuffer::NextLockOffset( ) const
 {
+#if defined( PSVITA )
+	if ( !this )
+		return 0;
+#endif
 #if !defined( _X360 )
 	int nNextOffset = ( m_Position + m_VertexSize - 1 ) / m_VertexSize;
 	nNextOffset *= m_VertexSize;
@@ -670,6 +674,10 @@ inline int CVertexBuffer::NextLockOffset( ) const
 //-----------------------------------------------------------------------------
 inline bool CVertexBuffer::HasEnoughRoom( int numVertices ) const
 {
+#if defined( PSVITA )
+	if ( !this )
+		return false;
+#endif
 #if defined( _X360 )
 	return numVertices <= m_VertexCount; //the ring buffer will free room as needed
 #else
@@ -1058,6 +1066,10 @@ inline void CVertexBuffer::HandleLateCreation( )
 			if ( g_VBAllocTracker )
 				g_VBAllocTracker->TrackMeshAllocations( NULL );
 		}
+#if defined( PSVITA )
+		if ( !m_pVB )
+			return; // OOM, keep sysmem for retry
+#endif
 	}
 
 	void* pWritePtr = NULL;
@@ -1080,11 +1092,16 @@ inline void CVertexBuffer::HandleLateCreation( )
 	// If this fails we're about to crash. Consider skipping the update and leaving 
 	// m_pSysmemBuffer around to try again later. (For example in case of device loss)
 	Assert( SUCCEEDED( hr ) ); hr; 
-	memcpy( pWritePtr, m_pSysmemBuffer + m_nSysmemBufferStartBytes, dataToWriteBytes );
-	ReallyUnlock( dataToWriteBytes );
+#if defined( PSVITA )
+	if ( pWritePtr )
+#endif
+	{
+		memcpy( pWritePtr, m_pSysmemBuffer + m_nSysmemBufferStartBytes, dataToWriteBytes );
+		ReallyUnlock( dataToWriteBytes );
 
-	MemAlloc_FreeAligned( m_pSysmemBuffer );
-	m_pSysmemBuffer = NULL;
+		MemAlloc_FreeAligned( m_pSysmemBuffer );
+		m_pSysmemBuffer = NULL;
+	}
 }
 
 

@@ -46,3 +46,12 @@ Desktop.ini
 __pycache__/
 *.pyc
 *.pyo
+
+# Backup files
+*.bak
+
+# Vita build artifacts
+images/
+*.bin
+package_vita.sh
+-e

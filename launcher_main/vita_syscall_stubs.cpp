@@ -3,7 +3,11 @@
 
 #include <sys/types.h>
 #include <sys/time.h>
-#include <reent.h>
+#include <sys/reent.h>
+#include <stdarg.h>
+#include <string.h>
+#include <psp2/io/fcntl.h>
+#include <psp2/kernel/clib.h>
 
 // getrusage - used by engine/baseserver.cpp for CPU usage
 // Declared in <sys/resource.h> WITHOUT extern "C" wrapping => C++ linkage
@@ -40,18 +44,44 @@ int futimes( int fd, const struct timeval tv[2] )
 	return 0;
 }
 
-// exit wrapper - catches exit() calls from our object files
-// Needed because exit() internally calls _exit() inside libc (our wrap wouldn't catch intra-libc calls)
+// exit wrapper - catches exit() calls from all .o files,
+// then routes through our _Exit handler (which logs + exits cleanly).
 extern "C" void __wrap_exit( int status )
 {
+	extern void _Exit(int);
+	_Exit(status);
 	while ( 1 )
 		;
 }
 
-// abort wrapper - catches abort() calls from our object files
-// Needed because abort() calls _kill_r() directly (not through exit()), bypassing the exit wrapper
+// abort wrapper - catches abort() calls from all .o files,
+// then routes through our _Exit handler.
 extern "C" void __wrap_abort( void )
 {
+	extern void _Exit(int);
+	_Exit(1);
+	while ( 1 )
+		;
+}
+
+// Sys_Error wrapper - catches engine error calls, logs message, then exits.
+extern "C" void __wrap_Sys_Error( const char *fmt, ... )
+{
+	char buf[512];
+	va_list args;
+	va_start(args, fmt);
+	sceClibVsnprintf(buf, sizeof(buf), fmt, args);
+	va_end(args);
+	SceUID fd = sceIoOpen("ux0:data/hl2_vita.log", SCE_O_WRONLY|SCE_O_CREAT|SCE_O_APPEND, 0777);
+	if (fd >= 0) {
+		sceIoWrite(fd, "[VITA] Sys_Error: ", 18);
+		sceIoWrite(fd, buf, sceClibStrnlen(buf, 512));
+		sceIoWrite(fd, "\n", 1);
+		sceIoSyncByFd(fd, 0);
+		sceIoClose(fd);
+	}
+	extern void _Exit(int);
+	_Exit(100);
 	while ( 1 )
 		;
 }
@@ -68,12 +98,13 @@ extern "C" int _kill_r( struct _reent *r, int pid, int sig )
 	return 0;  // Pretend signal was delivered successfully
 }
 
-// Direct override of _exit_r - prevents process exit from any caller.
-// _exit_r is called by exit() and abort() paths; it would normally trap.
+// Direct override of _exit_r - routes through our _Exit handler.
+// _exit_r is called by exit() and abort() paths from newlib.
 extern "C" void _exit_r( struct _reent *r, int rc )
 {
 	(void)r;
-	(void)rc;
+	extern void _Exit(int);
+	_Exit(rc);
 	while ( 1 )
 		;
 }

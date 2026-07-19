@@ -162,7 +162,14 @@ static void V_RenderView_PSVITA(vrect_t *scr_vrect)
 		IWorldRenderList *pWorldList = g_EngineRenderer->CreateWorldList();
 		if (pWorldList)
 		{
+#ifdef PSVITA
+			printf("[VITA_0x14] Before BuildWorldLists\n");
+#endif
 			g_EngineRenderer->BuildWorldLists(pWorldList, NULL, -1, NULL, false, NULL);
+#ifdef PSVITA
+			printf("[VITA_0x14] After BuildWorldLists\n");
+			printf("[VITA_0x14] Before DrawWorldLists\n");
+#endif
 			g_EngineRenderer->DrawWorldLists(pWorldList,
 				DRAWWORLDLISTS_DRAW_STRICTLYABOVEWATER |
 				DRAWWORLDLISTS_DRAW_STRICTLYUNDERWATER |
@@ -171,6 +178,9 @@ static void V_RenderView_PSVITA(vrect_t *scr_vrect)
 				DRAWWORLDLISTS_DRAW_SKYBOX |
 				DRAWWORLDLISTS_DRAW_CLIPSKYBOX,
 				0);
+#ifdef PSVITA
+			printf("[VITA_0x14] After DrawWorldLists\n");
+#endif
 		}
 	}
 

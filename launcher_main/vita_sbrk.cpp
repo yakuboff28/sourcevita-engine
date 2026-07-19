@@ -3,12 +3,15 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <typeinfo>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/clib.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/types.h>
 #include <psp2/io/fcntl.h>
+#include <psp2/io/stat.h>
 #include <psp2/sysmodule.h>
 #include <sys/reent.h>
 
@@ -20,92 +23,156 @@ extern "C" int _write_r(struct _reent *reent, int fd, const char *ptr, int len)
 	(void)reent;
 	if (fd == 1 || fd == 2)
 	{
-		// Use sceIoWrite directly — sceClibPrintf has no TTY callback on Vita3K
 		sceIoWrite(1, ptr, len);
 	}
 	return len;
 }
 
-#define HEAP_SIZE (384 * 1024 * 1024)
-#define SBRK_SIZE (4 * 1024 * 1024)
-static char heap_mem[HEAP_SIZE] __attribute__((aligned(16)));
-static uintptr_t heap_used = 0;
-
-// Vita crt0 does NOT zero BSS — relies on VELF loader. Explicitly seed heap_used.
-__attribute__((constructor(101))) static void _seed_heap_used(void) {
-	heap_used = 0;
-}
-
-// Each allocation stores a size_t header just before the returned pointer.
-// user_realloc uses this to memcpy old data to the new buffer.
-// HEAP_HDR_SIZE is 8 bytes (not 4) to keep returned pointers 8-byte aligned
-// for ARM ABI (required by CTSListBase, CTSQueue, int64, double, etc.)
-#define HEAP_HDR_SIZE ((size_t)8)
-
-extern "C" void *user_malloc(size_t n);
-extern "C" void *malloc(size_t n) { return user_malloc(n); }
-
-extern "C" int user_malloc_init(void) { return 0; }
-extern "C" int user_malloc_finalize(void) { return 0; }
-
-extern "C" void *user_malloc(size_t n);
-extern "C" void user_free(void *p);
-
-void *operator new(size_t n) { void *p = user_malloc(n); if (!p) abort(); return p; }
-void *operator new[](size_t n) { void *p = user_malloc(n); if (!p) abort(); return p; }
-void operator delete(void *p) noexcept { user_free(p); }
-void operator delete[](void *p) noexcept { user_free(p); }
-void operator delete(void *p, size_t) noexcept { user_free(p); }
-void operator delete[](void *p, size_t) noexcept { user_free(p); }
-
-extern "C" void *user_calloc(size_t nmemb, size_t size)
-{
-	size_t total = nmemb * size;
-	void *p = user_malloc(total);
-	if (p) memset(p, 0, total);
-	return p;
-}
-
-extern "C" void *user_realloc(void *p, size_t n)
-{
-	if (!p) return user_malloc(n);
-	if (n == 0) { return NULL; }
-	// Read the old allocation size from the header (just before p)
-	size_t old_size = *(size_t*)((uintptr_t)p - HEAP_HDR_SIZE);
-	void *np = user_malloc(n);
-	if (np) {
-		size_t copy = (old_size < n) ? old_size : n;
-		sceClibMemcpy(np, p, copy);
+extern "C" void vita_log_write(const char *msg) {
+	SceUID fd = sceIoOpen("ux0:data/hl2_vita.log", SCE_O_WRONLY|SCE_O_CREAT|SCE_O_APPEND, 0777);
+	if (fd >= 0) {
+		sceIoWrite(fd, msg, sceClibStrnlen(msg, 1024));
+		sceIoSyncByFd(fd, 0);
+		sceIoClose(fd);
 	}
-	return np;
 }
 
-extern "C" void *user_memalign(size_t alignment, size_t size)
-{
-	(void)alignment;
-	return user_malloc(size);
+// ========== Pure mspace allocator (full 192MB) ==========
+// SceLibc mspace with real free/realloc — proper memory recycling.
+// No bump/seqpool/reserve. The entire block is one mspace.
+// dlmalloc handles the new/delete pattern in VCollideLoad fine.
+
+extern "C" {
+	void *mspace_create(void *mem, size_t size, int flags);
+	void *mspace_malloc(void *msp, size_t size);
+	void  mspace_free(void *msp, void *ptr);
+	void *mspace_realloc(void *msp, void *ptr, size_t size);
+	void *mspace_memalign(void *msp, size_t alignment, size_t size);
+	void *mspace_calloc(void *msp, size_t num, size_t size);
+	int   mspace_destroy(void *msp);
+	size_t mspace_malloc_usable_size(void *msp, void *ptr);
 }
 
-extern "C" void *user_reallocalign(void *p, size_t alignment, size_t size)
-{
-	(void)alignment;
-	return user_realloc(p, size);
+static void *g_mspace = nullptr;
+static void *g_mspace_base = nullptr;
+static size_t g_mspace_size = 0;
+static SceUID g_heapBlockId = -1;
+
+static void ensure_mspace(void) {
+	if (g_heapBlockId >= 0) return;
+	static const size_t heap_sizes[] = {
+		256 * 1024 * 1024, 192 * 1024 * 1024, 128 * 1024 * 1024,
+		96 * 1024 * 1024, 64 * 1024 * 1024, 32 * 1024 * 1024,
+		16 * 1024 * 1024, 8 * 1024 * 1024, 4 * 1024 * 1024, 1 * 1024 * 1024
+	};
+	for (int i = 0; i < (int)(sizeof(heap_sizes)/sizeof(heap_sizes[0])); i++) {
+		size_t sz = heap_sizes[i];
+		{ char buf[128]; sceClibSnprintf(buf, sizeof(buf), "[VITA] ensure_mspace: try sceKernelAllocMemBlock(%uMB)\n", (unsigned)(sz >> 20)); sceClibPrintf("%s", buf); vita_log_write(buf); }
+		SceUID block = sceKernelAllocMemBlock(
+			"EngineMspace", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, sz, NULL);
+		{ char buf[128]; sceClibSnprintf(buf, sizeof(buf), "[VITA] ensure_mspace: sceKernelAllocMemBlock returned %d\n", (int)block); sceClibPrintf("%s", buf); vita_log_write(buf); }
+		if (block < 0) continue;
+		void *base;
+		sceKernelGetMemBlockBase(block, &base);
+		void *msp = mspace_create(base, sz, 0);
+		{ char buf[128]; sceClibSnprintf(buf, sizeof(buf), "[VITA] ensure_mspace: mspace_create(%uMB) returned %p\n", (unsigned)(sz >> 20), msp); sceClibPrintf("%s", buf); vita_log_write(buf); }
+		if (msp) {
+			g_heapBlockId = block;
+			g_mspace_base = base;
+			g_mspace = msp;
+			g_mspace_size = sz;
+			{ char buf[192]; sceClibSnprintf(buf, sizeof(buf), "[VITA] ensure_mspace: SUCCESS mspace=%uMB total=%uMB base=%p msp=%p\n",
+				(unsigned)(sz >> 20), (unsigned)(sz >> 20), base, msp); sceClibPrintf("%s", buf); vita_log_write(buf); }
+			return;
+		}
+		sceKernelFreeMemBlock(block);
+	}
+	{ char buf[128]; sceClibSnprintf(buf, sizeof(buf), "[VITA] ensure_mspace: ALL ATTEMPTS FAILED\n"); sceClibPrintf("%s", buf); vita_log_write(buf); }
 }
 
-extern "C" size_t user_malloc_usable_size(void *p)
-{
-	(void)p;
-	return 0;
+// Override vitasdk_get_tls_data to avoid CP15 read (returns NULL on have_libc=0).
+// SceLibc module_start=0x0 prevents TLS setup, so CP15 c13 = 0.
+// Returning a valid buffer pointer prevents SceLibc internal TLS dereference crashes.
+static char g_vita_tls_buffer[1024] __attribute__((aligned(8)));
+
+extern "C" void *vitasdk_get_tls_data(void) {
+	return g_vita_tls_buffer;
 }
 
-extern "C" int user_malloc_for_tls_init(void) { return 0; }
-extern "C" int user_malloc_for_tls_finalize(void) { return 0; }
-extern "C" void *user_malloc_for_tls(size_t n) { return user_malloc(n); }
-extern "C" void user_free_for_tls(void *p) { user_free(p); }
+// Override __getreent to return a separate static buffer (NOT g_vita_tls_buffer).
+// __getreent returns struct _reent (~120+ bytes) whose fields overlap with the
+// pthread TLS linked list head at g_vita_tls_buffer[0..3]. If they share the same
+// buffer, _impure_ptr->errno (offset 0) corrupts the TLS list head pointer.
+// Use a dedicated reent buffer to prevent this collision.
+static char g_vita_reent_buffer[1024] __attribute__((aligned(8)));
 
+extern "C" struct _reent *__getreent(void) {
+	return (struct _reent *)g_vita_reent_buffer;
+}
+
+__attribute__((constructor(101))) static void _alloc_engine_heap(void) {
+	ensure_mspace();
+	sceClibPrintf("[VITA] mspace heap: base=%p mspace=%p size=%uMB\n",
+		g_mspace_base, g_mspace, (unsigned int)(g_mspace_size >> 20));
+	sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
+	sceSysmoduleLoadModule(SCE_SYSMODULE_HTTP);
+}
+
+// ========== Standard C allocation — route through mspace ==========
+
+extern "C" void *user_malloc(size_t n) {
+	if (!g_mspace) ensure_mspace();
+	return g_mspace ? mspace_malloc(g_mspace, n) : nullptr;
+}
+
+extern "C" void user_free(void *p) {
+	if (!p || !g_mspace) return;
+	mspace_free(g_mspace, p);
+}
+
+extern "C" void *user_realloc(void *p, size_t n) {
+	if (!g_mspace) ensure_mspace();
+	return g_mspace ? mspace_realloc(g_mspace, p, n) : nullptr;
+}
+
+extern "C" void *user_calloc(size_t nmemb, size_t size) {
+	if (!g_mspace) ensure_mspace();
+	return g_mspace ? mspace_calloc(g_mspace, nmemb, size) : nullptr;
+}
+
+extern "C" void *user_memalign(size_t alignment, size_t size) {
+	if (!g_mspace) ensure_mspace();
+	return g_mspace ? mspace_memalign(g_mspace, alignment, size) : nullptr;
+}
+
+extern "C" size_t user_malloc_usable_size(void *p) {
+	if (!g_mspace) return 0;
+	return mspace_malloc_usable_size(g_mspace, p);
+}
+
+extern "C" void vita_log_startup(void) {
+	sceIoMkdir("ux0:data", 0777);
+	SceUID fd = sceIoOpen("ux0:data/hl2_vita.log", SCE_O_WRONLY|SCE_O_CREAT|SCE_O_APPEND, 0777);
+	if (fd >= 0) {
+		char buf[256];
+		int len = sceClibSnprintf(buf, sizeof(buf),
+			"[VITA] Log started (mspace=%p size=%uMB)\n",
+			g_mspace, (unsigned)(g_mspace_size >> 20));
+		sceIoWrite(fd, buf, len);
+		sceIoSyncByFd(fd, 0);
+		sceIoClose(fd);
+	}
+}
+
+// Heap stats for engine debug traces
+extern "C" size_t vita_heap_used(void) { return 0; }
+extern "C" size_t vita_heap_avail(void) { return g_mspace_size; }
+
+// Standard C allocation — route through mspace
+extern "C" void *malloc(size_t n) { return user_malloc(n); }
 extern "C" void free(void *p) { user_free(p); }
-extern "C" void *calloc(size_t nmemb, size_t sz) { return user_calloc(nmemb, sz); }
 extern "C" void *realloc(void *p, size_t n) { return user_realloc(p, n); }
+extern "C" void *calloc(size_t nmemb, size_t sz) { return user_calloc(nmemb, sz); }
 extern "C" void *memalign(size_t alignment, size_t n) { return user_memalign(alignment, n); }
 extern "C" char *strdup(const char *s) {
 	size_t len = strlen(s) + 1;
@@ -121,6 +188,33 @@ extern "C" char *strndup(const char *s, size_t n) {
 	return p;
 }
 
+// C++ operator new/delete — route through mspace
+void *operator new(size_t n) {
+	void *p = user_malloc(n);
+	if (!p) {
+		char buf[128];
+		sceClibSnprintf(buf, sizeof(buf), "[VITA] operator new(%zu) FAILED from LR=0x%08x\n", n, (unsigned)__builtin_return_address(0));
+		vita_log_write(buf);
+		abort();
+	}
+	return p;
+}
+void *operator new[](size_t n) {
+	void *p = user_malloc(n);
+	if (!p) {
+		char buf[128];
+		sceClibSnprintf(buf, sizeof(buf), "[VITA] operator new[](%zu) FAILED from LR=0x%08x\n", n, (unsigned)__builtin_return_address(0));
+		vita_log_write(buf);
+		abort();
+	}
+	return p;
+}
+void operator delete(void *p) noexcept { user_free(p); }
+void operator delete[](void *p) noexcept { user_free(p); }
+void operator delete(void *p, size_t) noexcept { user_free(p); }
+void operator delete[](void *p, size_t) noexcept { user_free(p); }
+
+// Newlib reentrant variants — route through mspace
 extern "C" void *_malloc_r(struct _reent *r, size_t n) { (void)r; return user_malloc(n); }
 extern "C" void _free_r(struct _reent *r, void *p) { (void)r; user_free(p); }
 extern "C" void *_calloc_r(struct _reent *r, size_t nmemb, size_t sz) { (void)r; return user_calloc(nmemb, sz); }
@@ -133,11 +227,26 @@ extern "C" char *_strdup_r(struct _reent *r, const char *s) {
 	if (p) memcpy(p, s, len);
 	return p;
 }
-extern "C" void __malloc_lock(struct _reent *) {}
-extern "C" void __malloc_unlock(struct _reent *) {}
-extern "C" void __env_lock(struct _reent *) {}
-extern "C" void __env_unlock(struct _reent *) {}
 
+// SDL memory — route through mspace
+extern "C" void *SDL_malloc(size_t n) { return user_malloc(n); }
+extern "C" void *SDL_calloc(size_t nmemb, size_t size) { return user_calloc(nmemb, size); }
+extern "C" void *SDL_realloc(void *p, size_t n) { return user_realloc(p, n); }
+extern "C" void SDL_free(void *p) { user_free(p); }
+
+// Bump-allocator helpers (no longer needed, kept for compat)
+extern "C" int user_malloc_init(void) { return 0; }
+extern "C" int user_malloc_finalize(void) { return 0; }
+extern "C" int user_malloc_for_tls_init(void) { return 0; }
+extern "C" int user_malloc_for_tls_finalize(void) { return 0; }
+extern "C" void *user_malloc_for_tls(size_t n) { return user_malloc(n); }
+extern "C" void user_free_for_tls(void *p) { user_free(p); }
+extern "C" void *user_reallocalign(void *p, size_t alignment, size_t size) {
+	(void)alignment;
+	return user_realloc(p, size);
+}
+
+// ========== C++ RTTI stubs ==========
 namespace __cxxabiv1 {
 	class __class_type_info {
 	public:
@@ -164,8 +273,7 @@ void __class_type_info::__do_upcast(const __class_type_info *, const void *, voi
 __si_class_type_info::~__si_class_type_info() {}
 __vmi_class_type_info::~__vmi_class_type_info() {}
 
-unsigned int _newlib_heap_size_user __attribute__((weak)) = 16 * 1024 * 1024;
-
+// ========== At-exit handlers ==========
 #define ATEXIT_MAX_FUNCS 256
 static struct { void (*func)(void*); void *arg; void *dso; } atexit_funcs[ATEXIT_MAX_FUNCS];
 static size_t atexit_count = 0;
@@ -182,84 +290,81 @@ extern "C" int __cxa_atexit(void (*func)(void*), void *arg, void *dso) {
 extern "C" int __aeabi_atexit(void *arg, void (*func)(void*), void *dso) {
 	return __cxa_atexit(func, arg, dso);
 }
-static uintptr_t sbrk_brk = (uintptr_t)heap_mem;
 
-extern "C" void *_sbrk_r(struct _reent *reent, ptrdiff_t incr) __attribute__((visibility("default")));
-extern "C" void *_sbrk_r(struct _reent *reent, ptrdiff_t incr)
-{
-	(void)reent;
-	uintptr_t old = sbrk_brk;
-	if (incr < 0) return (void*)-1;
-	uintptr_t new_brk = old + incr;
-	if (new_brk > (uintptr_t)heap_mem + SBRK_SIZE) return (void*)-1;
-	sbrk_brk = new_brk;
-	return (void*)old;
-}
-
-extern "C" size_t vita_heap_used(void) {
-	return heap_used;
-}
-
-extern "C" size_t vita_heap_avail(void) {
-	size_t used = heap_used;
-	size_t max_avail = HEAP_SIZE - SBRK_SIZE;
-	return (used >= max_avail) ? 0 : (max_avail - used);
-}
-
-extern "C" void *user_malloc(size_t n)
-{
-	n = (n + 7) & ~(size_t)7;
-	size_t total = n + HEAP_HDR_SIZE;
-	uintptr_t base = (uintptr_t)heap_mem + SBRK_SIZE;
-	uintptr_t offset = heap_used;
-	if (offset + total > HEAP_SIZE - SBRK_SIZE) {
-		void *caller = __builtin_return_address(0);
-		sceClibPrintf("[VITA] OOM: heap_used=%u (%uMB) at malloc(%zu=0x%zX) caller=%p\n",
-			(unsigned int)offset, (unsigned int)(offset >> 20), n, n, caller);
-		return nullptr;
-	}
-	heap_used += total;
-	*(size_t*)(base + offset) = n;
-	return (void*)(base + offset + HEAP_HDR_SIZE);
-}
-
-extern "C" void user_free(void *p) { (void)p; }
-
+// ========== Init array runner ==========
 extern "C" void __libc_init_array(void) {
-	extern void (*__init_array_start[])(void);
-	extern void (*__init_array_end[])(void);
-	extern void _init(void);
+	__attribute__((visibility("hidden"))) extern void (*__init_array_start[])(void);
+	__attribute__((visibility("hidden"))) extern void (*__init_array_end[])(void);
+	__attribute__((visibility("hidden"))) extern void _init(void);
 
 	_init();
 
 	size_t init_count = __init_array_end - __init_array_start;
-
 	for (size_t i = 0; i < init_count; i++) {
 		__init_array_start[i]();
 	}
 }
 
+// ========== Module loader ==========
 __attribute__((constructor(1000))) static void _vita_load_modules(void) {
 	extern unsigned char __bss_start;
 	extern unsigned char _end;
-	sceClibPrintf("[VITA] heap_mem=%p &heap_used=%p heap_used_val=%u\n", heap_mem, &heap_used, (unsigned int)heap_used);
-	sceClibPrintf("[VITA] heap_mem_size=%d SBRK_SIZE=%d bump_arena=%d\n",
-		(int)HEAP_SIZE, (int)SBRK_SIZE, (int)(HEAP_SIZE - SBRK_SIZE));
 	sceClibPrintf("[VITA] __bss_start=%p _end=%p bss_size=%d\n",
 		&__bss_start, &_end, (int)((uintptr_t)&_end - (uintptr_t)&__bss_start));
-	sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
-	sceSysmoduleLoadModule(SCE_SYSMODULE_HTTP);
+	sceClibPrintf("[VITA] mspace heap: base=%p mspace=%p size=%uMB\n",
+		g_mspace_base, g_mspace, (unsigned int)(g_mspace_size >> 20));
 }
 
+// ========== Process exit ==========
+static void *g_exit_caller = nullptr;
+
 extern "C" void _Exit(int status) {
+	char buf[256];
+	if (g_exit_caller) {
+		sceClibSnprintf(buf, sizeof(buf),
+			"[VITA] _Exit(%d) from exit() caller LR=%p\n",
+			status, g_exit_caller);
+	} else {
+		sceClibSnprintf(buf, sizeof(buf),
+			"[VITA] _Exit(%d) from LR=%p (direct call)\n",
+			status, __builtin_return_address(0));
+	}
+	vita_log_write(buf);
 	sceKernelExitProcess(status);
 	while (1) { sceKernelDelayThread(0x7FFFFFFF); }
 }
 
-extern "C" void _exit(int status) { _Exit(status); }
-extern "C" void exit(int status) { _Exit(status); }
-extern "C" void abort(void) { _Exit(1); }
+extern "C" void _exit(int status) {
+	g_exit_caller = __builtin_return_address(0);
+	_Exit(status);
+}
+extern "C" void exit(int status) {
+	g_exit_caller = __builtin_return_address(0);
+	_Exit(status);
+}
 
+extern "C" void Sys_Error(const char *fmt, ...) {
+	char buf[512];
+	va_list args;
+	va_start(args, fmt);
+	sceClibVsnprintf(buf, sizeof(buf), fmt, args);
+	va_end(args);
+	vita_log_write("[VITA] Sys_Error: ");
+	vita_log_write(buf);
+	vita_log_write("\n");
+	_Exit(100);
+}
+
+extern "C" void abort(void) {
+	void *caller = __builtin_return_address(0);
+	sceClibPrintf("[VITA] ABORT called from %p\n", caller);
+	char buf[128];
+	sceClibSnprintf(buf, sizeof(buf), "[VITA] ABORT called from %p\n", caller);
+	vita_log_write(buf);
+	_Exit(1);
+}
+
+// ========== HID stubs ==========
 extern "C" int sceHidKeyboardEnumerate(void *info, int count) {
 	(void)info; (void)count;
 	return 0;
@@ -275,11 +380,7 @@ extern "C" int sceHidControllerEnumerate(void *info, int count) {
 	return 0;
 }
 
-extern "C" void *SDL_malloc(size_t n) { return user_malloc(n); }
-extern "C" void *SDL_calloc(size_t nmemb, size_t size) { return user_calloc(nmemb, size); }
-extern "C" void *SDL_realloc(void *p, size_t n) { return user_realloc(p, n); }
-extern "C" void SDL_free(void *p) { user_free(p); }
-
+// ========== ShaccCg / Shark stubs ==========
 extern "C" int sceShaccCgGetFirstParameter(void *a, int b) { (void)a; (void)b; return 0; }
 extern "C" int sceShaccCgGetNextParameter(void *a, int b) { (void)a; (void)b; return 0; }
 extern "C" int sceShaccCgGetParameterBufferIndex(void *a, const char *b) { (void)a; (void)b; return 0; }
@@ -302,6 +403,7 @@ extern "C" void shark_set_allocators(void *a, void *b, void *c) { (void)a; (void
 extern "C" void shark_init(int a, int b, const char *c) { (void)a; (void)b; (void)c; }
 extern "C" void shark_end(void) {}
 
+// ========== Pthread mutex wrappers ==========
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/error.h>
 #include <errno.h>
@@ -412,8 +514,7 @@ extern "C" int __wrap_pthread_mutex_unlock(void *mutex) {
 	return (res == 0) ? 0 : EINVAL;
 }
 
-/* force rebuild */
-
+// ========== SDL GL wrappers ==========
 extern "C" int __wrap_SDL_GL_MakeCurrent(void *window, void *ctx) {
 	(void)window; (void)ctx;
 	return 0;

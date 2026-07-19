@@ -28,6 +28,10 @@
 #include "togles/rendermechanism.h"
 #include "tier0/vprof_telemetry.h"
 #include "tier0/dbg.h"
+#if defined(PSVITA)
+#include <psp2/kernel/clib.h>
+extern "C" void vita_log_write(const char *msg);
+#endif
 #include "tier0/threadtools.h"
 #include "tier0/vprof.h"
 #include "tier1/strtools.h"
@@ -323,6 +327,14 @@ DWORD IDirect3DBaseTexture9::GetLevelCount()
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
+#ifdef PSVITA
+	if ( !m_tex || !m_tex->m_layout )
+	{
+		printf( "[VITA_STEP] GetLevelCount: m_tex=%p m_layout=%p, returning 1 to avoid crash\n", m_tex, m_tex ? m_tex->m_layout : NULL );
+		return 1;
+	}
+#endif
+
 	return m_tex->m_layout->m_mipCount;
 }
 
@@ -330,6 +342,15 @@ HRESULT IDirect3DBaseTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 {
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
+
+#ifdef PSVITA
+	if ( !m_tex || !m_tex->m_layout )
+	{
+		printf( "[VITA_STEP] GetLevelDesc: m_tex=%p m_layout=%p, returning E_FAIL\n", m_tex, m_tex ? m_tex->m_layout : NULL );
+		*pDesc = m_descZero;
+		return S_OK;
+	}
+#endif
 
 	Assert (Level < static_cast<uint>(m_tex->m_layout->m_mipCount));
 
@@ -2130,6 +2151,13 @@ HRESULT IDirect3DVertexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** pp
 	lockreq.m_bNoOverwrite	= (Flags & D3DLOCK_NOOVERWRITE) != 0;
 	lockreq.m_bDiscard		= (Flags & D3DLOCK_DISCARD) != 0;
 			
+#if defined(PSVITA)
+	if ( ((uintptr_t)m_vtxBuffer) < 0x100000 || ((uintptr_t)m_vtxBuffer & 3) ) {
+		sceClibPrintf("[VITA] IDirect3DVertexBuffer9::Lock: stale m_vtxBuffer=%p, skipping\n", m_vtxBuffer);
+		*ppbData = nullptr;
+		return S_OK;
+	}
+#endif
 	m_vtxBuffer->Lock( &lockreq, (char**)ppbData );
 
 	GLMPRINTF(("-X- IDirect3DDevice9::Lock on D3D buf %p (GL name %d) offset %d, size %d => address %p", this, this->m_vtxBuffer->m_nHandle, OffsetToLock, SizeToLock, *ppbData));
@@ -2588,7 +2616,11 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 
 	// this next part really needs to be inside GLMContext.. or replaced with D3D style viewport setup calls.
 	printf( "[VITA_TRACE] Create: before GenDebugFontTex\n" );
+#if !defined(PSVITA)
 	m_ctx->GenDebugFontTex();
+#else
+	printf( "[VITA_TRACE] Create: GenDebugFontTex skipped (PSVITA)\n" );
+#endif
 	printf( "[VITA_TRACE] Create: after GenDebugFontTex\n" );
 	
 	// blast the gl state mirror...
@@ -2863,6 +2895,9 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 
 HRESULT IDirect3DDevice9::SetViewport(CONST D3DVIEWPORT9* pViewport)
 {
+#ifdef PSVITA
+	printf( "[VITA_TRACE] IDirect3DDevice9::SetViewport(%d,%d,%d,%d)\n", pViewport->X, pViewport->Y, pViewport->Width, pViewport->Height );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(("-X- IDirect3DDevice9::SetViewport : minZ %f, maxZ %f",pViewport->MinZ, pViewport->MaxZ ));
@@ -2908,7 +2943,13 @@ HRESULT IDirect3DDevice9::BeginScene()
 {
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
-	if (!m_ctx) return S_OK;
+	if (!m_ctx)
+	{
+		printf( "[VITA_GAP] IDirect3DDevice9::BeginScene: m_ctx is NULL, skipping\n" );
+		return S_OK;
+	}
+	printf( "[VITA_TRACE] BeginScene: calling BeginFrame\n" );
+	printf( "[VITA_GAP] IDirect3DDevice9::BeginScene -> GLMContext::BeginFrame\n" );
 	m_ctx->BeginFrame();
 
 	return S_OK;
@@ -2920,6 +2961,7 @@ HRESULT IDirect3DDevice9::EndScene()
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	if (!m_ctx) return S_OK;
 	m_ctx->EndFrame();
+	printf( "[VITA_TRACE] EndScene\n" );
 	return S_OK;
 }
 
@@ -3055,12 +3097,41 @@ static ConCommand gl_dump_textures( "gl_dump_textures", gl_dump_textures_func );
 ConVar gl_blitmode( "gl_blitmode", "1" );
 ConVar dxa_nullrefresh_capslock( "dxa_nullrefresh_capslock", "0" );
 
+static int g_nPresentCount = 0;
+
 HRESULT IDirect3DDevice9::Present(CONST RECT* pSourceRect,CONST RECT* pDestRect,VD3DHWND hDestWindowOverride,CONST RGNDATA* pDirtyRegion)
 {
 	GL_BATCH_PERF( g_nTotalD3DCalls++; )
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 			
 	TOGL_NULL_DEVICE_CHECK;
+
+	if ( ++g_nPresentCount <= 5 )
+	{
+		printf( "[VITA_TRACE] Present: frame %d\n", g_nPresentCount );
+#ifdef PSVITA
+		char vita_fbuf[128];
+		sceClibSnprintf(vita_fbuf, sizeof(vita_fbuf), "[VITA] Present: frame %d\n", g_nPresentCount);
+		vita_log_write(vita_fbuf);
+		if ( m_pDefaultColorSurface )
+		{
+			printf( "[VITA_RENDER] DefaultColorSurface: %p, m_tex: %p\n",
+				m_pDefaultColorSurface, m_pDefaultColorSurface->m_tex );
+		}
+		else
+		{
+			printf( "[VITA_RENDER] WARNING: DefaultColorSurface is NULL!\n" );
+		}
+#endif
+	}
+#ifdef PSVITA
+	else if ( g_nPresentCount % 60 == 0 )
+	{
+		char vita_fbuf[128];
+		sceClibSnprintf(vita_fbuf, sizeof(vita_fbuf), "[VITA] Heartbeat: frame %d\n", g_nPresentCount);
+		vita_log_write(vita_fbuf);
+	}
+#endif
 
 	if ( m_bFBODirty )
 	{
@@ -4215,6 +4286,9 @@ IDirect3DPixelShader9::~IDirect3DPixelShader9()
 
 HRESULT IDirect3DDevice9::SetPixelShaderNonInline(IDirect3DPixelShader9* pShader)
 {
+#if defined(PSVITA)
+	GLMDebugPrintf( "VITA_TRACE SetPixelShaderNonInline\n" );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	if ( !m_ctx ) return S_OK;
@@ -5468,10 +5542,17 @@ HRESULT IDirect3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT Pr
 // BE VERY CAREFUL what you do in this function. It's extremely hot, and calling the wrong GL API's in here will crush perf. on NVidia threaded drivers.
 #if 1 //ifndef OSX
 
+static int g_nDrawCount = 0;
+
 HRESULT IDirect3DDevice9::DrawIndexedPrimitive( D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount )
 {
 	tmZone( TELEMETRY_LEVEL2, TMZF_NONE, "%s", __FUNCTION__ );
 	if ( !m_ctx ) return S_OK;
+	if ( ( ++g_nDrawCount % 300 ) == 1 )
+	{
+		printf( "[VITA_TRACE] DrawIndexedPrimitive #%d\n", g_nDrawCount );
+	}
+	printf( "[VITA_DIP] DrawIndexedPrimitive #%d\n", g_nDrawCount );
 	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
 		
 	TOGL_NULL_DEVICE_CHECK;
@@ -5845,6 +5926,9 @@ void	d3drect_to_glmbox( D3DRECT *src, GLScissorBox_t *dst )
 
 HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3DCOLOR Color,float Z,DWORD Stencil)
 {
+#ifdef PSVITA
+	printf( "[VITA_TRACE] IDirect3DDevice9::Clear(flags=0x%x)\n", Flags );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 
 	if ( m_bFBODirty )
@@ -5855,18 +5939,29 @@ HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3
 	g_nTotalDrawsOrClears++;
 
 	if (!m_ctx) return S_OK;
+#ifdef PSVITA
+	printf("[VITA_0x14] Before FlushDrawStatesNoShaders\n");
+#endif
 	m_ctx->FlushDrawStatesNoShaders();
-
+#ifdef PSVITA
+	printf("[VITA_0x14] After FlushDrawStatesNoShaders\n");
+#endif
 	
 	//debugging Color = (rand() | 0xFF0000FF) & 0xFF3F3FFF;
 	if (!Count)
 	{
+#ifdef PSVITA
+		printf("[VITA_0x14] Before m_ctx->Clear (no rects)\n");
+#endif
 		// run clear with no added rectangle
 		m_ctx->Clear(	(Flags&D3DCLEAR_TARGET)!=0, Color,
 						(Flags&D3DCLEAR_ZBUFFER)!=0, Z,
 						(Flags&D3DCLEAR_STENCIL)!=0, Stencil,
 						NULL
 					);
+#ifdef PSVITA
+		printf("[VITA_0x14] After m_ctx->Clear (no rects)\n");
+#endif
 	}
 	else
 	{
@@ -5875,6 +5970,9 @@ HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3
 		// do the rects one by one and convert each one to GL form
 		for( uint i=0; i<Count; i++)
 		{
+#ifdef PSVITA
+			printf("[VITA_0x14] Before m_ctx->Clear (rect %u/%lu)\n", i, Count);
+#endif
 			D3DRECT d3dtempbox = pRects[i];
 			d3drect_to_glmbox( &d3dtempbox, &tempbox );
 
@@ -5883,6 +5981,9 @@ HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3
 							(Flags&D3DCLEAR_STENCIL)!=0, Stencil,
 							&tempbox
 						);
+#ifdef PSVITA
+			printf("[VITA_0x14] After m_ctx->Clear (rect %u/%lu)\n", i, Count);
+#endif
 		}
 	}
 
@@ -6459,6 +6560,9 @@ HRESULT IDirect3DDevice9::SetSamplerStateNonInline( DWORD Sampler, D3DSAMPLERSTA
 {
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+#ifdef PSVITA
+	if (!m_ctx) return S_OK;
+#endif
 		
 	Assert( Sampler < GLM_SAMPLER_COUNT );
 
@@ -6517,6 +6621,9 @@ void IDirect3DDevice9::SetSamplerStatesNonInline(
 {
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+#ifdef PSVITA
+	if (!m_ctx) return;
+#endif
 		
 	Assert( Sampler < GLM_SAMPLER_COUNT);
 
@@ -6529,6 +6636,9 @@ HRESULT IDirect3DDevice9::SetTextureNonInline(DWORD Stage,IDirect3DBaseTexture9*
 {
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
+#ifdef PSVITA
+	if (!m_ctx) return S_OK;
+#endif
 	Assert( Stage < GLM_SAMPLER_COUNT );
 	m_textures[Stage] = pTexture;
 	m_ctx->SetSamplerTex( Stage, pTexture ? pTexture->m_tex : NULL );

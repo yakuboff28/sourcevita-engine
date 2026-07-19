@@ -3611,6 +3611,11 @@ bool CDynamicMeshDX8::NeedsVertexFormatReset( VertexFormat_t fmt ) const
 //-----------------------------------------------------------------------------
 bool CDynamicMeshDX8::HasEnoughRoom( int nVertexCount, int nIndexCount ) const
 {
+#if defined( PSVITA )
+	if ( !m_pVertexBuffer || !m_pIndexBuffer )
+		return false;
+#endif
+
 	if ( g_pShaderDeviceDx8->IsDeactivated() )
 		return false;
 

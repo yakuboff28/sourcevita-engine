@@ -59,6 +59,26 @@
 
 //#define Assert(n) if( !(n) ){ TranslationError(); }
 
+#ifdef PSVITA
+static char g_szShadow2D[] = 
+	"uniform sampler2D u_ShadowMap;\n"
+	"#define invSize 0.001953125\n"
+	"#define size 512.0\n"
+	"vec4 _shadow2D( sampler2D u_depthTex, vec3 suv)\n"
+	"{\n"
+	"vec2 p1 = suv.xy;\n"
+	"vec2 p2 = suv.xy+vec2(0.0,invSize);\n"
+	"vec2 p3 = suv.xy+vec2(invSize,0.0);\n"
+	"vec2 p4 = suv.xy+vec2(invSize);\n"
+	"float d = texture2D(u_depthTex,p1).r;\n"
+	"float r = float(d>suv.z);\n"
+	"d = texture2D(u_depthTex,p2).r;\n"
+	"float r2 = float(d>suv.z);\n"
+	"d = texture2D(u_depthTex,p3).r;\n"
+	"float r3 = float(d>suv.z);\n"
+	"d = texture2D(u_depthTex,p4).r;\n"
+	"float r4 = float(d>suv.z);\n"
+#else
 static char g_szShadow2D[] = 
 	"uniform sampler2D u_ShadowMap;\n"
 	"#define invSize 0.001953125\n"
@@ -77,6 +97,7 @@ static char g_szShadow2D[] =
 	"float r3 = float(d>suv.z);\n"
 	"d = texture(u_depthTex,p4).r;\n"
 	"float r4 = float(d>suv.z);\n"
+#endif
 	"p1*=size;\n"
 	"float a = p1.y-floor(p1.y);\n"
 	"float b = p1.x-floor(p1.x);\n"
@@ -84,6 +105,26 @@ static char g_szShadow2D[] =
 	"return vec4(gg, gg, gg, gg);"
 	"}\n"
 	"#define shadow2D _shadow2D\n";
+
+#ifdef PSVITA
+static const char kGLES_FragInput[]  = "varying";   // GLES 2.0: varying (instead of in)
+static const char kGLES_VertOutput[] = "varying";   // GLES 2.0: varying (instead of out)
+static const char kGLES_VertInput[]  = "attribute"; // GLES 2.0: attribute (instead of in)
+static const char kGLES_Tex2D[]     = "texture2D";
+static const char kGLES_Tex3D[]     = "texture3D";
+static const char kGLES_TexCube[]   = "textureCube";
+static const char kGLES_TexProj[]   = "texture2DProj";
+static const char kGLES_TexLod[]    = "texture2DLod";
+#else
+static const char kGLES_FragInput[]  = "in";
+static const char kGLES_VertOutput[] = "out";
+static const char kGLES_VertInput[]  = "in";
+static const char kGLES_Tex2D[]     = "texture";
+static const char kGLES_Tex3D[]     = "texture";
+static const char kGLES_TexCube[]   = "texture";
+static const char kGLES_TexProj[]   = "textureProj";
+static const char kGLES_TexLod[]    = "textureLod";
+#endif
 
 static char g_szShadow2DProj[] = 
 	"float _shadow2DProj( vec4 projection, vec2 texel, float NdotL )\n"
@@ -1353,11 +1394,11 @@ void D3DToGL::PrintParameterToString ( uint32 dwToken, uint32 dwSourceOrDest, ch
 					// Is this iterator centroid?
 					if ( m_nCentroidMask & ( 0x00000001 << dwRegNum ) )
 					{
-						V_snprintf( buff, sizeof( buff ), "centroid in vec4 oT%d", dwRegNum ); // centroid varying
+						V_snprintf( buff, sizeof( buff ), "centroid %s vec4 oT%d", kGLES_FragInput, dwRegNum );
 					}
 					else
 					{
-						V_snprintf( buff, sizeof( buff ), "in vec4 oT%d", dwRegNum );
+						V_snprintf( buff, sizeof( buff ), "%s vec4 oT%d", kGLES_FragInput, dwRegNum );
 					}					
 					bAllowWriteMask = false;
 				}
@@ -1871,7 +1912,7 @@ void D3DToGL::Handle_DCL()
 			CUtlString sParam2 = GetUsageAndIndexString( dwToken, SEMANTIC_INPUT );
 
 			sParam2 = FixGLSLSwizzle( sParam1, sParam2 );
-			PrintToBuf( *m_pBufHeaderCode, "in vec4 %s; // ", sParam1.String() );
+			PrintToBuf( *m_pBufHeaderCode, "%s vec4 %s; // ", kGLES_VertInput, sParam1.String() );
 
 			MaintainAttributeMap( dwToken, dwRegToken );
 
@@ -1924,11 +1965,11 @@ void D3DToGL::Handle_DCL()
 					char buf[256];
 					if ( m_nCentroidMask & ( 0x00000001 << dwUsageIndex ) )
 					{
-						V_snprintf( buf, sizeof( buf ), "centroid in vec4 oT%d;\n", dwUsageIndex ); // centroid varying
+						V_snprintf( buf, sizeof( buf ), "centroid %s vec4 oT%d;\n", kGLES_FragInput, dwUsageIndex );
 					}
 					else
 					{
-						V_snprintf( buf, sizeof( buf ), "in vec4 oT%d;\n", dwUsageIndex );
+						V_snprintf( buf, sizeof( buf ), "%s vec4 oT%d;\n", kGLES_FragInput, dwUsageIndex );
 					}
 					
 					StrcatToHeaderCode( buf );
@@ -2554,14 +2595,14 @@ void D3DToGL::Handle_TEX( uint32 dwToken, bool bIsTexLDL )
 			V_snprintf( szExtra, sizeof( szExtra ), ".%c", GetSwizzleComponent( pSrc0Reg, 3 ) );
 			V_strncat( szLOD, szExtra, sizeof( szLOD ) );
 
-			PrintToBufWithIndents( *m_pBufALUCode, "%s = %s( %s, %s, %s );\n", pDestReg, "textureLod", pSrc1Reg, sCoordVar.String(), szLOD );
+			PrintToBufWithIndents( *m_pBufALUCode, "%s = %s( %s, %s, %s );\n", pDestReg, kGLES_TexLod, pSrc1Reg, sCoordVar.String(), szLOD );
 		}
 		else if ( bIsShadowSampler )
 		{
 			// .z is meant to contain the object depth, while .xy contains the 2D tex coords
 			CUtlString sCoordVar3D = EnsureNumSwizzleComponents( pSrc0Reg, 3 );
 
-			PrintToBufWithIndents( *m_pBufALUCode, "%s = vec4(texture( %s, %s ));\n", pDestReg, pSrc1Reg, sCoordVar3D.String() );
+			PrintToBufWithIndents( *m_pBufALUCode, "%s = vec4(%s( %s, %s ));\n", pDestReg, kGLES_Tex2D, pSrc1Reg, sCoordVar3D.String() );
 			Assert( m_dwSamplerTypes[dwSrc1Token & D3DSP_REGNUM_MASK] == SAMPLER_TYPE_2D );
 		}
 		else if( ( OpcodeSpecificData( dwToken ) << D3DSP_OPCODESPECIFICCONTROL_SHIFT ) == D3DSI_TEXLD_PROJECT )
@@ -2572,12 +2613,12 @@ void D3DToGL::Handle_TEX( uint32 dwToken, bool bIsTexLDL )
 			// We use the vec4 variant of texture2DProj() intentionally here, since it lines up well with Direct3D.
 
 			CUtlString s4DProjCoords = EnsureNumSwizzleComponents( pSrc0Reg, 4 ); // Ensure vec4 variant
-			PrintToBufWithIndents( *m_pBufALUCode, "%s = textureProj( %s, %s );\n", pDestReg, pSrc1Reg, s4DProjCoords.String() );
+			PrintToBufWithIndents( *m_pBufALUCode, "%s = %s( %s, %s );\n", pDestReg, kGLES_TexProj, pSrc1Reg, s4DProjCoords.String() );
 		}
 		else
 		{
 			CUtlString sCoordVar = EnsureNumSwizzleComponents( pSrc0Reg, bIsShadowSampler ? 3 : 2 );
-			PrintToBufWithIndents( *m_pBufALUCode, "%s = texture( %s, %s );\n", pDestReg, pSrc1Reg, sCoordVar.String() );
+			PrintToBufWithIndents( *m_pBufALUCode, "%s = %s( %s, %s );\n", pDestReg, kGLES_Tex2D, pSrc1Reg, sCoordVar.String() );
 		}
 	}
 	else if ( nSamplerType == SAMPLER_TYPE_3D )
@@ -2588,7 +2629,7 @@ void D3DToGL::Handle_TEX( uint32 dwToken, bool bIsTexLDL )
 		}
 
 		CUtlString sCoordVar = EnsureNumSwizzleComponents( pSrc0Reg, 3 );
-		PrintToBufWithIndents( *m_pBufALUCode, "%s = texture( %s, %s );\n", pDestReg, pSrc1Reg, sCoordVar.String() );
+		PrintToBufWithIndents( *m_pBufALUCode, "%s = %s( %s, %s );\n", pDestReg, kGLES_Tex3D, pSrc1Reg, sCoordVar.String() );
 	}
 	else if ( nSamplerType == SAMPLER_TYPE_CUBE )
 	{
@@ -2598,7 +2639,7 @@ void D3DToGL::Handle_TEX( uint32 dwToken, bool bIsTexLDL )
 		}
 
 		CUtlString sCoordVar = EnsureNumSwizzleComponents( pSrc0Reg, 3 );
-		PrintToBufWithIndents( *m_pBufALUCode, "%s = texture( %s, %s );\n", pDestReg, pSrc1Reg, sCoordVar.String() );
+		PrintToBufWithIndents( *m_pBufALUCode, "%s = %s( %s, %s );\n", pDestReg, kGLES_TexCube, pSrc1Reg, sCoordVar.String() );
 	}
 	else
 	{
@@ -3031,11 +3072,11 @@ void D3DToGL::WriteGLSLOutputVariableAssignments()
 				char buf[256];
 				if ( m_nCentroidMask & ( 0x00000001 << dwUsageIndex ) )
 				{
-					V_snprintf( buf, sizeof( buf ), "centroid out vec4 oT%d;\n", dwUsageIndex ); // centroid varying
+					V_snprintf( buf, sizeof( buf ), "centroid %s vec4 oT%d;\n", kGLES_VertOutput, dwUsageIndex );
 				}
 				else
 				{
-					V_snprintf( buf, sizeof( buf ), "out vec4 oT%d;\n", dwUsageIndex );
+					V_snprintf( buf, sizeof( buf ), "%s vec4 oT%d;\n", kGLES_VertOutput, dwUsageIndex );
 				}
 				StrcatToHeaderCode( buf );
 													
@@ -3287,13 +3328,23 @@ int D3DToGL::TranslateShader( uint32* code, CUtlBuffer *pBufDisassembledCode, bo
 	if ( ( dwToken & 0xFFFF0000 ) == 0xFFFF0000 )
 	{
 		// must explicitly enable extensions if emitting GLSL
-		V_snprintf( (char *)m_pBufHeaderCode->Base(), m_pBufHeaderCode->Size(), GLSL_VERSION "precision highp float;\n#define varying in\n\n%s", glslExtText );
+#ifdef PSVITA
+		const char *fragHeaderSuffix = "";
+#else
+		const char *fragHeaderSuffix = "#define varying in\n";
+#endif
+		V_snprintf( (char *)m_pBufHeaderCode->Base(), m_pBufHeaderCode->Size(), GLSL_VERSION "precision highp float;\n%s%s", fragHeaderSuffix, glslExtText );
 		m_bVertexShader = false;
 	}
 	else // vertex shader
 	{
 		m_bGenerateSRGBWriteSuffix = false;
-		V_snprintf( (char *)m_pBufHeaderCode->Base(), m_pBufHeaderCode->Size(), GLSL_VERSION "precision highp float;\n#define attribute in\n#define varying out\n%s//ATTRIBMAP-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx\n", glslExtText );
+#ifdef PSVITA
+		const char *vertHeaderSuffix = "";
+#else
+		const char *vertHeaderSuffix = "#define attribute in\n#define varying out\n";
+#endif
+		V_snprintf( (char *)m_pBufHeaderCode->Base(), m_pBufHeaderCode->Size(), GLSL_VERSION "precision highp float;\n%s%s//ATTRIBMAP-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx-xx\n", vertHeaderSuffix, glslExtText );
 
 		// find that first '-xx' which is where the attrib map will be written later.
 		pAttribMapStart = strstr( (char *)m_pBufHeaderCode->Base(), "-xx" ) + 1;
@@ -3836,12 +3887,12 @@ int D3DToGL::TranslateShader( uint32* code, CUtlBuffer *pBufDisassembledCode, bo
 					{
 						if ( m_nCentroidMask & ( 0x00000001 << i ) )
 						{
-							V_snprintf( outTexCoordBuff, sizeof( outTexCoordBuff ), "centroid out vec4 oT%d;\n", i ); // centroid varying
+							V_snprintf( outTexCoordBuff, sizeof( outTexCoordBuff ), "centroid %s vec4 oT%d;\n", kGLES_VertOutput, i );
 							StrcatToHeaderCode( outTexCoordBuff );
 						}
 						else
 						{
-							V_snprintf( outTexCoordBuff, sizeof( outTexCoordBuff ), "out vec4 oT%d;\n", i );
+							V_snprintf( outTexCoordBuff, sizeof( outTexCoordBuff ), "%s vec4 oT%d;\n", kGLES_VertOutput, i );
 							StrcatToHeaderCode( outTexCoordBuff );
 						}
 					}
@@ -3893,7 +3944,11 @@ int D3DToGL::TranslateShader( uint32* code, CUtlBuffer *pBufDisassembledCode, bo
 	if( m_iFragDataCount || m_bGenerateSRGBWriteSuffix )
 	{
 		char buf[256];
+#ifdef PSVITA
+		snprintf(buf, sizeof buf, "#define _gl_FragData gl_FragData\n");
+#else
 		snprintf(buf, sizeof buf, "out vec4 _gl_FragData[%d];\n#define gl_FragData _gl_FragData\n", m_iFragDataCount);
+#endif
 		StrcatToHeaderCode( buf );
 	}
 
@@ -3909,10 +3964,18 @@ int D3DToGL::TranslateShader( uint32* code, CUtlBuffer *pBufDisassembledCode, bo
 		StrcatToHeaderCode( g_szShadow2D );*/
 
 	if( FindSubcode("_gl_FrontColor") && !m_bFrontColor )
-		StrcatToHeaderCode( "in vec4 _gl_FrontColor;\n" );
+	{
+		char tempBuf[128];
+		snprintf(tempBuf, sizeof tempBuf, "%s vec4 _gl_FrontColor;\n", kGLES_FragInput);
+		StrcatToHeaderCode( tempBuf );
+	}
 
 	if( FindSubcode("_gl_FrontSecondaryColor") && !m_bFrontSecondaryColor )
-		StrcatToHeaderCode( "in vec4 _gl_FrontSecondaryColor;\n" );
+	{
+		char tempBuf[128];
+		snprintf(tempBuf, sizeof tempBuf, "%s vec4 _gl_FrontSecondaryColor;\n", kGLES_FragInput);
+		StrcatToHeaderCode( tempBuf );
+	}
 
 	if( !gGL->m_bHave_GL_QCOM_alpha_test && m_iFragDataCount && bVertexShader )
 		StrcatToHeaderCode( "\nuniform float alpha_ref;\n" );	

@@ -295,7 +295,7 @@ char *GetBaseDirectory( void )
 void UTIL_ComputeBaseDir()
 {
 #ifdef PSVITA
-	Q_strncpy( g_szBasedir, "app0:", sizeof( g_szBasedir ) );
+	Q_strncpy( g_szBasedir, "ux0:data/TheOrangeBox/", sizeof( g_szBasedir ) );
 	return;
 #endif
 
@@ -962,7 +962,7 @@ void CSourceAppSystemGroup::Destroy()
 const char *CSourceAppSystemGroup::DetermineDefaultMod()
 {
 #ifdef PSVITA
-	return "app0:/hl2";
+	return "ux0:data/TheOrangeBox/hl2";
 #endif
 	if ( !m_bEditMode )
 	{

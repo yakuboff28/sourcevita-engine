@@ -362,6 +362,10 @@ void	CGLMProgram::Compile( EGLMProgramLang lang )
 				GLchar  log[4096];
 				gGL->glGetShaderInfoLog( glslDesc->m_object.glsl, sizeof(log), &maxLength, log );
 				Msg("shader compile log: %s\n", log);
+#ifdef PSVITA
+				printf("[VITA_SHADER] COMPILE FAILED: %s\n", log);
+				printf("[VITA_SHADER] Source:\n%s\n", section);
+#endif
 				Msg("Shader %d source is:\n===============\n%s\nn===============\n", glslDesc->m_object.glsl, section);											
 			}
 
@@ -994,6 +998,9 @@ bool CGLMShaderPair::SetProgramPair( CGLMProgram *vp, CGLMProgram *fp )
 			{
 				Msg("vp: \n%s\nfp: \n%s\n", vp->m_text, fp->m_text );
 				Msg("shader %d link log: %s\n", m_program, log);
+#ifdef PSVITA
+				printf("[VITA_SHADER] LINK FAILED: %s\n", log);
+#endif
 			}
 		}
 		

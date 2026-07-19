@@ -2360,7 +2360,7 @@ bool V_IsAbsolutePath( const char *pStr )
 	if ( !bIsAbsolute )
 	{
 #if defined( PSVITA )
-		bIsAbsolute = ( V_stristr( pStr, ":/" ) != NULL );
+		bIsAbsolute = ( V_stristr( pStr, ":" ) != NULL );
 #elif defined( _X360 )
 		bIsAbsolute = ( V_stristr( pStr, ":" ) != NULL );
 #endif

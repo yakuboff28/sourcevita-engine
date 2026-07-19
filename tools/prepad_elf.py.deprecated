@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Pre-pad ELF to produce page-aligned VELF RW p_offset.
+
+vita-elf-create adds 0x1330 bytes of metadata to the RX LOAD segment,
+shifting the RW LOAD segment's p_offset in the VELF by the same amount.
+If the ELF's RW p_offset is page-aligned, the VELF's RW p_offset will be
+0x1330 bytes past the page boundary (e.g. 0xb38330), which causes the
+FW 3.65 kernel to fail mapping the first RW page.
+
+This script inserts padding between the RX and RW LOAD segments in the ELF
+so that after vita-elf-create adds its metadata, the RW p_offset lands
+on a page boundary (0x1000-aligned).
+
+Usage: prepad_elf.py <input_elf> <output_elf>
+"""
+
+import struct
+import sys
+
+# Known vita-elf-create metadata size (constant for a given toolchain)
+VITA_ELF_CREATE_META_SIZE = 0x1330
+PAGE_SIZE = 0x1000
+
+
+def align_up(x, align):
+    return (x + align - 1) & ~(align - 1)
+
+
+def read_elf_and_pad(in_path, out_path):
+    with open(in_path, 'rb') as f:
+        data = bytearray(f.read())
+
+    if len(data) < 52:
+        print("ERROR: File too small for ELF header", file=sys.stderr)
+        return 1
+
+    # ELF header fields for 32-bit
+    e_phoff = struct.unpack_from('<I', data, 0x1c)[0]
+    e_phentsize = struct.unpack_from('<H', data, 0x2a)[0]
+    e_phnum = struct.unpack_from('<H', data, 0x2c)[0]
+    e_shoff = struct.unpack_from('<I', data, 0x20)[0]
+    e_shnum = struct.unpack_from('<H', data, 0x30)[0]
+
+    if e_phentsize == 0 or e_phnum == 0:
+        print("ERROR: No program headers", file=sys.stderr)
+        return 1
+
+    # Parse program headers to find LOAD segments
+    segments = []
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        p_type = struct.unpack_from('<I', data, off)[0]
+        p_offset = struct.unpack_from('<I', data, off + 0x04)[0]
+        p_vaddr = struct.unpack_from('<I', data, off + 0x08)[0]
+        p_paddr = struct.unpack_from('<I', data, off + 0x0c)[0]
+        p_filesz = struct.unpack_from('<I', data, off + 0x10)[0]
+        p_memsz = struct.unpack_from('<I', data, off + 0x14)[0]
+        p_flags = struct.unpack_from('<I', data, off + 0x18)[0]
+        p_align = struct.unpack_from('<I', data, off + 0x1c)[0]
+        segments.append({
+            'idx': i,
+            'type': p_type,
+            'offset': p_offset,
+            'vaddr': p_vaddr,
+            'paddr': p_paddr,
+            'filesz': p_filesz,
+            'memsz': p_memsz,
+            'flags': p_flags,
+            'align': p_align,
+        })
+
+    # Find RX LOAD (PF_R | PF_X) and RW LOAD (PF_R | PF_W) segments
+    PF_R = 4
+    PF_W = 2
+    PF_X = 1
+
+    rx_seg = None
+    rw_seg = None
+
+    for seg in segments:
+        if seg['type'] != 1:  # PT_LOAD
+            continue
+        flags = seg['flags']
+        if (flags & PF_X) and (flags & PF_R):
+            rx_seg = seg
+        elif (flags & PF_W) and (flags & PF_R):
+            rw_seg = seg
+
+    if rx_seg is None or rw_seg is None:
+        print("ERROR: Could not find RX and RW LOAD segments", file=sys.stderr)
+        return 1
+
+    rx_end = rx_seg['offset'] + rx_seg['filesz']
+    rw_offset = rw_seg['offset']
+
+    # Compute padding needed
+    # After vita-elf-create: VELF_RW_offset = rw_offset + VITA_ELF_CREATE_META_SIZE
+    # We need: VELF_RW_offset % PAGE_SIZE == 0
+    target_rw = align_up(rw_offset + VITA_ELF_CREATE_META_SIZE, PAGE_SIZE)
+    padding = target_rw - rw_offset
+
+    if padding == 0:
+        print(f"RX ends at 0x{rx_end:x}, RW at 0x{rw_offset:x}, no padding needed")
+        with open(out_path, 'wb') as f:
+            f.write(data)
+        return 0
+
+    if padding < 0:
+        print(f"ERROR: Negative padding 0x{padding:x} (rw=0x{rw_offset:x}, target=0x{target_rw:x})", file=sys.stderr)
+        return 1
+
+    # Will this padding work? After vita-elf-create:
+    velf_rw = rw_offset + padding + VITA_ELF_CREATE_META_SIZE
+    print(f"RX: offset=0x{rx_seg['offset']:x}, size=0x{rx_seg['filesz']:x}, end=0x{rx_end:x}")
+    print(f"RW: offset=0x{rw_offset:x}, size=0x{rw_seg['filesz']:x}")
+    print(f"vita-elf-create metadata: 0x{VITA_ELF_CREATE_META_SIZE:x}")
+    print(f"Padding needed: 0x{padding:x} ({padding} bytes)")
+    print(f"VELF RW will be at: 0x{velf_rw:x} (page-aligned: {velf_rw % PAGE_SIZE == 0})")
+
+    # Insert padding at rx_end (between RX and RW data)
+    pad_bytes = b'\x00' * padding
+    data[rx_end:rx_end] = pad_bytes
+
+    # Update all offsets in program headers that are >= rx_end (shifted by padding)
+    for seg in segments:
+        if seg['offset'] >= rx_end:
+            new_off = seg['offset'] + padding
+            off = e_phoff + seg['idx'] * e_phentsize + 0x04
+            struct.pack_into('<I', data, off, new_off)
+
+    # Update section header table offset if it's after the insertion point
+    if e_shoff >= rx_end:
+        e_shoff += padding
+        struct.pack_into('<I', data, 0x20, e_shoff)
+
+    # Write output
+    with open(out_path, 'wb') as f:
+        f.write(data)
+
+    print(f"Written: {out_path} ({len(data)} bytes)")
+    return 0
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        print(f"Usage: {sys.argv[0]} <input_elf> <output_elf>", file=sys.stderr)
+        sys.exit(1)
+    sys.exit(read_elf_and_pad(sys.argv[1], sys.argv[2]))

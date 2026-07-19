@@ -267,7 +267,8 @@ void vglUseExtraMem(int);
 int vglInitExtended(int, int, int, int, int);
 void glClearColor(float, float, float, float);
 void glClear(unsigned int);
-void vglSwapBuffers(int);
+
+
 }
 #endif
 
@@ -277,10 +278,7 @@ void vglSwapBuffers(int);
 InitReturnVal_t CShaderDeviceMgrDx8::Init( )
 {
 #ifdef PSVITA
-	// Initialize vitaGL with 960x544 screen resolution (matches Xash3D Vita pattern)
-	vglUseVramForUSSE(1);
-	vglUseExtraMem(0);
-	vglInitExtended(0x800000, 960, 544, 0x1000000, 0);
+	// vitaGL already initialized in CSDLMgr::Init() with USSE + setup calls
 #endif
 
 	// FIXME: Remove call to InitAdapterInfo once Steam startup issues are resolved.
@@ -3513,9 +3511,6 @@ void CShaderDeviceDx8::Present()
 		Dx9Device()->BeginScene();
 	}
 
-#ifdef PSVITA
-	vglSwapBuffers( 0 );
-#endif
 }
 
 

@@ -60,6 +60,10 @@ extern IFileSystem *g_pFileSystem;
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+#ifdef PSVITA
+extern "C" int sceIoWrite(int fd, const void *data, unsigned int size);
+#endif
+
 // Start the frame count at one so stuff gets updated the first frame
 int	r_framecount = 1;               // used for dlight + lightstyle push checking
 int	d_lightstylevalue[256];
@@ -274,17 +278,36 @@ static CThreadMutex g_VideoConfigMutex;
 static int ReadVideoConfigInt( const char *pName, int nDefault )
 {
 #if USE_VIDEOCONFIG_FILE
+#ifdef PSVITA
+	printf("[VITA_SEQ] ReadVideoConfigInt(%s,%d): AUTO_LOCK\n", pName, nDefault);
+#endif
+#ifdef PSVITA
+	printf("[VITA_SEQ] ReadVideoConfigInt(%s,%d): FileExists check\n", pName, nDefault);
+	bool bFileExists = g_pFullFileSystem->FileExists( MOD_VIDEO_CONFIG_SETTINGS, "MOD" );
+	printf("[VITA_SEQ] ReadVideoConfigInt(%s,%d): FileExists=%d\n", pName, nDefault, (int)bFileExists);
+	if ( !bFileExists )
+	{
+		printf("[VITA_SEQ] ReadVideoConfigInt(%s,%d): File not found, returning default=%d\n", pName, nDefault, nDefault);
+		return nDefault;
+	}
+#endif
+
 	AUTO_LOCK( g_VideoConfigMutex );
 	
 	// Try to make a keyvalues from the cfg file
+#ifdef PSVITA
+	printf("[VITA_SEQ] ReadVideoConfigInt(%s,%d): new KeyValues\n", pName, nDefault);
+#endif
 	KeyValues *pVideoConfig = new KeyValues( "videoconfig" );
-	bool bFileExists = pVideoConfig->LoadFromFile( g_pFullFileSystem, MOD_VIDEO_CONFIG_SETTINGS, "MOD" );
-	
-	// We probably didn't have one on disk yet, just bail.  It'll get created soon.
-	if ( !bFileExists )
-		return nDefault;
+#ifdef PSVITA
+	printf("[VITA_SEQ] ReadVideoConfigInt(%s,%d): LoadFromFile\n", pName, nDefault);
+#endif
+	pVideoConfig->LoadFromFile( g_pFullFileSystem, MOD_VIDEO_CONFIG_SETTINGS, "MOD" );
 	
 	int nInt = pVideoConfig->GetInt( pName, nDefault );
+#ifdef PSVITA
+	printf("[VITA_SEQ] ReadVideoConfigInt(%s,%d): deleteThis\n", pName, nDefault);
+#endif
 	pVideoConfig->deleteThis();
 	return nInt;
 #else
@@ -347,6 +370,7 @@ static const char *ReadVideoConfigString( const char *pName, const char *pDefaul
 static void WriteVideoConfigInt( const char *pName, int nEntry )
 {
 #if USE_VIDEOCONFIG_FILE
+#ifndef PSVITA
 	AUTO_LOCK( g_VideoConfigMutex );
 	
 	// Try to make a keyvalues from the cfg file
@@ -357,6 +381,7 @@ static void WriteVideoConfigInt( const char *pName, int nEntry )
 	
 	pVideoConfig->SaveToFile( g_pFullFileSystem, MOD_VIDEO_CONFIG_SETTINGS, "MOD", false, false, true );
 	pVideoConfig->deleteThis();
+#endif
 #else
 	registry->WriteInt( pName, nEntry );
 #endif
@@ -366,6 +391,7 @@ static void WriteVideoConfigInt( const char *pName, int nEntry )
 static void WriteVideoConfigString( const char *pName, const char *pString )
 {
 #if USE_VIDEOCONFIG_FILE
+#ifndef PSVITA
 	AUTO_LOCK( g_VideoConfigMutex );
 
 	// Try to make a keyvalues from the cfg file
@@ -376,6 +402,7 @@ static void WriteVideoConfigString( const char *pName, const char *pString )
 	
 	pVideoConfig->SaveToFile( g_pFullFileSystem, MOD_VIDEO_CONFIG_SETTINGS, "MOD", false, false, true );
 	pVideoConfig->deleteThis();
+#endif
 #else
 	registry->WriteString( pName, pString );
 #endif
@@ -747,7 +774,13 @@ void HandleServerAllowColorCorrection()
 void InitMaterialSystemConfig( bool bInEditMode )
 {
 	// get the default config for the current card as a starting point.
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: GetCurrentConfigForVideoCard\n");
+#endif
 	g_pMaterialSystemConfig = &materials->GetCurrentConfigForVideoCard();
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after GetCurrentConfigForVideoCard\n");
+#endif
 	if ( !g_pMaterialSystemConfig )
 	{
 		Sys_Error( "Could not get the material system config record!" );
@@ -760,29 +793,74 @@ void InitMaterialSystemConfig( bool bInEditMode )
 #if !defined(SWDS)
 	// see if they've changed video card, or have no settings present
 	MaterialAdapterInfo_t driverInfo;
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: GetDisplayAdapterInfo\n");
+#endif
 	materials->GetDisplayAdapterInfo( materials->GetCurrentAdapter(), driverInfo );
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after GetDisplayAdapterInfo\n");
+#endif
 
 	// see if the user has changed video cards or dx levels
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: ReadVideoConfigInt VendorID\n");
+#endif
 	uint currentVendorID = ReadVideoConfigInt( "VendorID", -1 );
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after VendorID=%u\n", currentVendorID);
+#endif
 	uint currentDeviceID = ReadVideoConfigInt( "DeviceID", -1 );
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after DeviceID=%u\n", currentDeviceID);
+#endif
 
 	uint autoConfigVersion = ReadVideoConfigInt( "AutoConfigVersion", -1 );
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after AutoConfigVersion=%u\n", autoConfigVersion);
+#endif
 
 	if ( autoConfigVersion != AUTOCONFIG_VERSION )
 	{
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: GetDXLevelDefaults\n");
+#endif
 		uint max_dxlevel, recommended_dxlevel;
 		materials->GetDXLevelDefaults( max_dxlevel, recommended_dxlevel );
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: after GetDXLevelDefaults (max=%u rec=%u)\n", max_dxlevel, recommended_dxlevel);
+#endif
 		uint currentDXLevel = ReadVideoConfigInt( "DXLevel_V1", -1 );
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: after DXLevel_V1=%u\n", currentDXLevel);
+#endif
 		if ((max_dxlevel != recommended_dxlevel) && (currentDXLevel != recommended_dxlevel))
 		{
+#ifdef PSVITA
+			printf("[VITA_SEQ] InitMatSysCfg: ConVarRef mat_dxlevel\n");
+#endif
 			ConVarRef conVar( "mat_dxlevel" );
 			if ( conVar.IsValid() )
 			{
+#ifdef PSVITA
+				printf("[VITA_SEQ] InitMatSysCfg: SetValue %u\n", recommended_dxlevel);
+#endif
 				conVar.SetValue( (int)recommended_dxlevel );
 			}
+#ifdef PSVITA
+			else
+			{
+				printf("[VITA_SEQ] InitMatSysCfg: ConVarRef NOT VALID\n");
+			}
+#endif
 		}
 		// Update the autoconfig version.
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: WriteVideoConfigInt\n");
+#endif
 		WriteVideoConfigInt( "AutoConfigVersion", AUTOCONFIG_VERSION );
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: after WriteVideoConfigInt\n");
+#endif
 	}
 	
 	if ( driverInfo.m_VendorID == currentVendorID && 
@@ -791,29 +869,65 @@ void InitMaterialSystemConfig( bool bInEditMode )
 		 !CommandLine()->FindParm( "-dxlevel" ))
 	{
 		// the stored configuration looks like it will be valid, load it in
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: ReadMaterialSystemConfigFromRegistry\n");
+#endif
 		ReadMaterialSystemConfigFromRegistry( config );
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: after ReadMaterialSystemConfigFromRegistry\n");
+#endif
 	}
 #endif
 
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: OverrideMaterialSystemConfigFromCommandLine\n");
+#endif
 	OverrideMaterialSystemConfigFromCommandLine( config );
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after OverrideMaterialSystemConfigFromCommandLine\n");
+#endif
 	OverrideMaterialSystemConfig( config );
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after OverrideMaterialSystemConfig\n");
+#endif
 
 	// Force the convars to update -- need this due to threading
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: ProcessQueued\n");
+#endif
 	g_pCVar->ProcessQueuedMaterialThreadConVarSets();
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after ProcessQueued\n");
+#endif
 
 	// Don't smack registry if dxlevel is overridden, or if the video config was overridden from the command line.
 	if ( !CommandLine()->FindParm( "-dxlevel" ) && !s_bVideoConfigOverriddenFromCmdLine )
 	{
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: WriteMatSysCfgToRegistry\n");
+#endif
 		WriteMaterialSystemConfigToRegistry( *g_pMaterialSystemConfig );
+#ifdef PSVITA
+		printf("[VITA_SEQ] InitMatSysCfg: after WriteMatSysCfgToRegistry\n");
+#endif
 	}
 
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: UpdateMaterialSystemConfig\n");
+#endif
 	UpdateMaterialSystemConfig();
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: after UpdateMaterialSystemConfig\n");
+#endif
 
 #if !defined(SWDS)
 	// write out the current vendor has been seen & registered
 	WriteVideoConfigInt( "VendorID", driverInfo.m_VendorID );
 	WriteVideoConfigInt( "DeviceID", driverInfo.m_DeviceID );
 	WriteVideoConfigInt( "DXLevel_V1", g_pMaterialSystemConfig->dxSupportLevel );
+#endif
+#ifdef PSVITA
+	printf("[VITA_SEQ] InitMatSysCfg: returning\n");
 #endif
 }
 

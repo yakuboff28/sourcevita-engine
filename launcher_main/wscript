@@ -2,7 +2,7 @@
 # encoding: utf-8
 
 from waflib import Utils
-import os, struct
+import os, struct, sys
 
 top = '.'
 PROJECT_NAME = 'hl2_launcher'
@@ -82,6 +82,7 @@ def build(bld):
 			'-Wl,--allow-multiple-definition',
 			'-Wl,--wrap=exit',
 			'-Wl,--wrap=abort',
+			'-Wl,--wrap=Sys_Error',
 			'-Wl,--wrap=pthread_mutex_init',
 			'-Wl,--wrap=pthread_mutex_destroy',
 			'-Wl,--wrap=pthread_mutex_lock',
@@ -127,7 +128,9 @@ def build(bld):
 
 	if bld.env.DEST_OS == 'vita':
 		vita_prefix = os.environ.get('VITASDK', '/usr/local/vitasdk')
+		src_dir = tg.path.get_src().abspath()
 		build_dir = tg.path.get_bld().abspath()
+		# 4KB gap in .init_array + post-build VELF p_offset alignment fix
 		elf_path = os.path.join(build_dir, tg.target)
 		eboot_path = os.path.join(build_dir, 'eboot.bin')
 		sfo_path = os.path.join(build_dir, 'param.sfo')
@@ -140,33 +143,52 @@ def build(bld):
 			fself = os.path.join(vita_prefix, 'bin/vita-make-fself')
 			pack = os.path.join(vita_prefix, 'bin/vita-pack-vpk')
 			objcopy = os.path.join(vita_prefix, 'bin/arm-vita-eabi-objcopy')
+			strip_type25 = os.path.join(src_dir, '..', 'tools', 'strip_rel_type25.py')
 			stripped_elf = elf_path + '.stripped'
 			velf_path = elf_path + '.velf'
 
-			# Step 1: Strip relocation sections (unsupported by vita-elf-create)
+			# Step 1: Strip debug sections only. ALL .rel.* sections are KEPT.
+			# This is critical for real PS Vita FW 3.65: .rel.* sections contain
+			# vitasdk .vitalink.fstubs NID import relocations that vita-elf-create
+			# converts to SCE_RELA entries. Without them, the kernel cannot resolve
+			# NID imports (C1-9649-8). The "double relocation" issue is actually a
+			# p_offset alignment bug (see Step 3 fix). For homebrew on FW 3.65,
+			# the VELF loader's base = 0 (no ASLR), so target = 0 + addend = addend
+			# is correct — no double relocation occurs.
 			ctx.cmd_and_log([
 				objcopy,
-				'-R', '.rel.text',
-				'-R', '.rel.data.rel.ro',
-				'-R', '.rel.rodata',
-				'-R', '.rel.data',
-				'-R', '.rel.init_array',
-				'-R', '.rel.fini_array',
-				'-R', '.rel.ARM.exidx',
-				'-R', '.rel.debug_aranges',
-				'-R', '.rel.debug_info',
-				'-R', '.rel.debug_line',
-				'-R', '.rel.debug_frame',
-				'-R', '.rel.debug_loc',
-				'-R', '.rel.debug_ranges',
+				'--strip-debug',
 				elf_path, stripped_elf
 			], quiet=3)
 
-			# Step 2: Create VELF (try -e for dynamic, -s for static)
-			ctx.cmd_and_log([elf_create, '-s', stripped_elf, velf_path], quiet=3)
+			# Step 1b: Remove R_ARM_BASE_PREL (type 25) and R_ARM_GOT_BREL (type 26)
+			# relocation entries. vita-elf-create does not support these types.
+			#
+			# ALSO convert R_ARM_RELATIVE (type 23) addends from absolute to
+			# relative (value - segment_base). On FW 3.65 the VELF loader computes
+			# target = seg_base(r_offset) + addend. With absolute addends this
+			# gives seg_base + abs_addr — wrong for all cross-segment pointers.
+			# With relative addends: seg_base + (abs - seg_base) = abs (correct).
+			# This applies to .got, .data.rel.ro, and .data pointers.
+			ctx.cmd_and_log([sys.executable, strip_type25, stripped_elf], quiet=3)
 
-			# Step 3: Generate base SFO using official tool
-			ctx.cmd_and_log([mksfoex, 'HL2', sfo_path], quiet=3)
+					# Step 2: Create VELF from the type-25-stripped ELF
+			ctx.cmd_and_log([elf_create, stripped_elf, velf_path], quiet=3)
+
+			# Step 3: Fix VELF RW LOAD p_offset + segment table for FW 3.65
+			# compatibility. vita-elf-create produces unaligned p_offset and a
+			# segment table entry (type=3) in the VELF appendix with size=0x754
+			# (.init_array ONLY). FW 3.65 kernel uses THIS segment table (NOT
+			# program headers) to map RW pages. With size=0x754, GOT/.data pages
+			# beyond .init_array are UNMAPPED → data abort (C1-12828-1) at the
+			# first GOT access. The fix: (1) insert padding to align RW p_offset
+			# to page boundary; (2) update fileoff in segment table entry from
+			# old to new p_offset; (3) expand size from 0x754 to full p_filesz
+			# (0xbaa44) so kernel maps all file-backed RW data.
+			ctx.cmd_and_log([sys.executable, os.path.join(src_dir, '..', 'tools', 'fix_velf_align.py'), velf_path], quiet=3)
+
+			# Step 4: Generate base SFO using official tool
+			ctx.cmd_and_log([mksfoex, '-s', 'TITLE_ID=HL2VITA01', '-d', 'ATTRIBUTE2=12', 'HL2', sfo_path], quiet=3)
 
 			# Patch TITLE and TITLE_ID in the SFO
 			with open(sfo_path, 'r+b') as f:

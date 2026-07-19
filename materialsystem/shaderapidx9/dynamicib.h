@@ -1000,6 +1000,10 @@ inline void CIndexBuffer::HandleLateCreation( )
 			if ( g_VBAllocTracker )
 				g_VBAllocTracker->TrackMeshAllocations( NULL );
 		}
+#if defined( PSVITA )
+		if ( !m_pIB )
+			return; // OOM, keep sysmem for retry
+#endif
 	}
 	
 	void* pWritePtr = NULL;
@@ -1020,11 +1024,16 @@ inline void CIndexBuffer::HandleLateCreation( )
 	// If this fails we're about to crash. Consider skipping the update and leaving 
 	// m_pSysmemBuffer around to try again later. (For example in case of device loss)
 	Assert( SUCCEEDED( hr ) ); hr; 
-	memcpy( pWritePtr, m_pSysmemBuffer + m_nSysmemBufferStartBytes, dataToWriteBytes );
-	ReallyUnlock( dataToWriteBytes );
+#if defined( PSVITA )
+	if ( pWritePtr )
+#endif
+	{
+		memcpy( pWritePtr, m_pSysmemBuffer + m_nSysmemBufferStartBytes, dataToWriteBytes );
+		ReallyUnlock( dataToWriteBytes );
 
-	free( m_pSysmemBuffer );
-	m_pSysmemBuffer = NULL;
+		free( m_pSysmemBuffer );
+		m_pSysmemBuffer = NULL;
+	}
 }
 
 

@@ -3400,6 +3400,9 @@ bool CShaderAPIDx8::OwnGPUResources( bool bEnable )
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::ResetRenderState( bool bFullReset )
 {
+#ifdef PSVITA
+	printf( "[VITA_TRACE] CShaderAPIDx8::ResetRenderState(%s)\n", bFullReset ? "full" : "partial" );
+#endif
 	LOCK_SHADERAPI();
 	RECORD_DEBUG_STRING( "BEGIN ResetRenderState" );
 
@@ -4069,6 +4072,14 @@ void CShaderAPIDx8::UpdateFrameSyncQuery( int queryIndex, bool bIssue )
 
 void CShaderAPIDx8::ForceHardwareSync( void )
 {
+#ifdef PSVITA
+	printf( "[VITA_GAP] CShaderAPIDx8::ForceHardwareSync\n" );
+	if ( !g_pShaderDevice )
+	{
+		printf( "[VITA_GAP] g_pShaderDevice NULL, skipping\n" );
+		return;
+	}
+#endif
 	LOCK_SHADERAPI();
 	VPROF( "CShaderAPIDx8::ForceHardwareSync" );
 
@@ -4138,10 +4149,21 @@ void CShaderAPIDx8::QueueResetRenderState()
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::BeginFrame()
 {
+#ifdef PSVITA
+	printf( "[VITA_GAP] CShaderAPIDx8::BeginFrame\n" );
+	if ( !g_pShaderDevice )
+	{
+		printf( "[VITA_GAP] g_pShaderDevice NULL, skipping CShaderAPIDx8::BeginFrame\n" );
+		return;
+	}
+#endif
 	LOCK_SHADERAPI();
 
 	if ( m_bResetRenderStateNeeded )
 	{
+#ifdef PSVITA
+		printf( "[VITA_TRACE] ResetRenderState needed, calling...\n" );
+#endif
 		ResetRenderState( false );
 		m_bResetRenderStateNeeded = false;
 	}
@@ -6701,17 +6723,61 @@ inline IDirect3DBaseTexture* CShaderAPIDx8::GetD3DTexture( ShaderAPITextureHandl
 		return NULL;
 	}
 
+#ifdef PSVITA
+	// Release-mode IsValidIndex only checks != 0; walk live list to confirm.
+	bool bFound = false;
+	for ( ShaderAPITextureHandle_t h = m_Textures.Head(); h != m_Textures.InvalidIndex(); h = m_Textures.Next( h ) )
+	{
+		if ( h == hTexture )
+		{
+			bFound = true;
+			break;
+		}
+	}
+	if ( !bFound )
+	{
+		printf( "[VITA_TEXTURE] GetD3DTexture: handle %d not in live list (stale/freed), returning NULL\n", hTexture );
+		return NULL;
+	}
+#endif
+
 	AssertValidTextureHandle( hTexture );
 
 	Texture_t& tex = GetTexture( hTexture );
+	IDirect3DBaseTexture *pTex;
 	if ( tex.m_NumCopies == 1 )
 	{
-		return tex.GetTexture();
+		pTex = tex.GetTexture();
 	}
 	else
 	{
-		return tex.GetTexture( tex.m_CurrentCopy );
+		pTex = tex.GetTexture( tex.m_CurrentCopy );
 	}
+
+#ifdef PSVITA
+	// Check that the IDirect3DBaseTexture9 still has a valid backing CGLMTex.
+	if ( pTex )
+	{
+		if ( pTex->m_tex == NULL )
+		{
+			printf( "[VITA_ANTI_DANGLING] GetD3DTexture: m_tex=NULL (freed ID3DBaseTex) tex=%p handle=%d\n",
+				pTex, hTexture );
+			return NULL;
+		}
+
+		// CGLMTex destructor sets m_texName=0; bump allocator preserves this forever.
+		// A non-NULL m_tex with m_texName==0 means CGLMTex was freed but ID3DBaseTex still alive.
+		if ( pTex->m_tex->GetTexName() == 0 )
+		{
+			printf( "[VITA_ANTI_DANGLING] GetD3DTexture: CGLMTex freed (m_texName=0) tex=%p handle=%d\n",
+				pTex, hTexture );
+			return NULL;
+		}
+
+	}
+#endif
+
+	return pTex;
 }
 
 //-----------------------------------------------------------------------------
@@ -6724,11 +6790,18 @@ inline ShaderAPITextureHandle_t CShaderAPIDx8::GetModifyTextureHandle() const
 
 inline IDirect3DBaseTexture* CShaderAPIDx8::GetModifyTexture()
 {
-	return CShaderAPIDx8::GetD3DTexture( m_ModifyTextureHandle );
+	IDirect3DBaseTexture *pTex = CShaderAPIDx8::GetD3DTexture( m_ModifyTextureHandle );
+#ifdef PSVITA
+	printf( "[VITA_TEXTURE] GetModifyTexture: handle=%d tex=%p\n", m_ModifyTextureHandle, pTex );
+#endif
+	return pTex;
 }
 
 void CShaderAPIDx8::SetModifyTexture( IDirect3DBaseTexture* pTex )
 {
+#ifdef PSVITA
+	printf( "[VITA_TEXTURE] SetModifyTexture: handle=%d tex=%p\n", m_ModifyTextureHandle, pTex );
+#endif
 	if ( m_ModifyTextureHandle == INVALID_SHADERAPI_TEXTURE_HANDLE )
 		return;
 	
@@ -8072,9 +8145,44 @@ void CShaderAPIDx8::ModifyTexture( ShaderAPITextureHandle_t textureHandle )
 	Assert( m_ModifyTextureLockedLevel < 0 );
 
 	AssertValidTextureHandle( textureHandle );
+
+#ifdef PSVITA
+	printf( "[VITA_TEXTURE] CShaderAPIDx8::ModifyTexture(%d) caller=%p\n", textureHandle, __builtin_return_address(0) );
+
+	// Release-mode IsValidIndex only checks != 0, so freed-node pointers pass.
+	// Walk the live list to verify the handle is actually in the active set.
+	bool bFound = false;
+	for ( ShaderAPITextureHandle_t h = m_Textures.Head(); h != m_Textures.InvalidIndex(); h = m_Textures.Next( h ) )
+	{
+		if ( h == textureHandle )
+		{
+			bFound = true;
+			break;
+		}
+	}
+	if ( !bFound )
+	{
+		printf( "[VITA_TEXTURE] ModifyTexture: handle %d not in live list (stale/freed), skipping\n", textureHandle );
+		return;
+	}
+
+	// Also check m_NumCopies and m_pTexture for extra safety
+	Texture_t &texCheck = GetTexture( textureHandle );
+	if ( texCheck.m_NumCopies == 0 || texCheck.m_NumCopies > 8 )
+	{
+		printf( "[VITA_TEXTURE] ModifyTexture: handle %d invalid copies=%d, skipping\n", textureHandle, texCheck.m_NumCopies );
+		return;
+	}
+	if ( texCheck.m_NumCopies == 1 && !texCheck.GetTexture() )
+	{
+		printf( "[VITA_TEXTURE] ModifyTexture: handle %d has NULL D3D tex, skipping\n", textureHandle );
+		return;
+	}
+#endif
+
 	m_ModifyTextureHandle = textureHandle;
 	
-	// If we're got a multi-copy texture, we need to up the current copy count
+	// If we're got a multi-copy texture, we need to up the current copy number
 	Texture_t& tex = GetTexture( textureHandle );
 	if (tex.m_NumCopies > 1)
 	{
@@ -8142,6 +8250,10 @@ bool CShaderAPIDx8::TexLock( int level, int cubeFaceID, int xOffset, int yOffset
 	}
 
 	IDirect3DBaseTexture *pTexture = GetModifyTexture();
+#ifdef PSVITA
+	if ( !pTexture )
+		return false;
+#endif
 #if defined( _X360 )
 	// 360 can't lock a bound texture
 	if ( pTexture->IsSet( Dx9Device() ) )
@@ -8168,7 +8280,12 @@ void CShaderAPIDx8::TexUnlock( )
 	if ( m_ModifyTextureLockedLevel >= 0 )
 	{
 		Texture_t& tex = GetTexture( GetModifyTextureHandle() );
-		UnlockTexture( GetModifyTextureHandle(), tex.m_CurrentCopy, GetModifyTexture(),
+		IDirect3DBaseTexture *pTex = GetModifyTexture();
+#ifdef PSVITA
+		if ( !pTex )
+			return;
+#endif
+		UnlockTexture( GetModifyTextureHandle(), tex.m_CurrentCopy, pTex,
 			m_ModifyTextureLockedLevel, (D3DCUBEMAP_FACES)m_ModifyTextureLockedFace );
 
 		m_ModifyTextureLockedLevel = -1;
@@ -8189,14 +8306,24 @@ void CShaderAPIDx8::TexImage2D(
 	bool		bSrcIsTiled,
 	void		*pSrcData )
 {
+#ifdef PSVITA
+	printf( "[VITA_TEXTURE] CShaderAPIDx8::TexImage2D(w=%d,h=%d)\n", width, height );
+#endif
 	LOCK_SHADERAPI();
 
 	Assert( pSrcData );
 	AssertValidTextureHandle( GetModifyTextureHandle() );
 
-	if ( !m_Textures.IsValidIndex( GetModifyTextureHandle() ) )
 	{
-		return;
+		ShaderAPITextureHandle_t h = GetModifyTextureHandle();
+		bool bValid = (h != INVALID_SHADERAPI_TEXTURE_HANDLE) && m_Textures.IsValidIndex(h);
+#ifdef PSVITA
+		printf( "[VITA_TEXTURE] TexImage2D: handle=%d valid=%d\n", h, bValid );
+#endif
+		if ( !bValid )
+		{
+			return;
+		}
 	}
 
 	Assert( (width <= g_pHardwareConfig->Caps().m_MaxTextureWidth) && (height <= g_pHardwareConfig->Caps().m_MaxTextureHeight) );
@@ -8225,6 +8352,10 @@ void CShaderAPIDx8::TexImage2D(
 	TextureLoadInfo_t info;
 	info.m_TextureHandle = GetModifyTextureHandle();
 	info.m_pTexture = GetModifyTexture();
+#ifdef PSVITA
+	if ( !info.m_pTexture )
+		return;
+#endif
 	info.m_nLevel = level;
 	info.m_nCopy = tex.m_CurrentCopy;
 	info.m_CubeFaceID = (D3DCUBEMAP_FACES)cubeFaceID;
@@ -8304,6 +8435,10 @@ void CShaderAPIDx8::TexSubImage2D(
 	TextureLoadInfo_t info;
 	info.m_TextureHandle = GetModifyTextureHandle();
 	info.m_pTexture = GetModifyTexture();
+#ifdef PSVITA
+	if ( !info.m_pTexture )
+		return;
+#endif
 	info.m_nLevel = level;
 	info.m_nCopy = tex.m_CurrentCopy;
 	info.m_CubeFaceID = (D3DCUBEMAP_FACES)cubeFaceID;
@@ -8345,6 +8480,13 @@ void CShaderAPIDx8::TexImageFromVTF( IVTFTexture *pVTF, int iVTFFrame )
 	TextureLoadInfo_t info;
 	info.m_TextureHandle = GetModifyTextureHandle();
 	info.m_pTexture = GetModifyTexture();
+#ifdef PSVITA
+	if ( !info.m_pTexture )
+		return;
+#endif
+#ifdef PSVITA
+	printf( "[VITA_STEP] TexImageFromVTF: BEFORE SetModifyTexture, frame=%d\n", iVTFFrame );
+#endif
 	info.m_nLevel = 0;
 	info.m_nCopy = tex.m_CurrentCopy;
 	info.m_CubeFaceID = (D3DCUBEMAP_FACES)0;
@@ -8359,6 +8501,10 @@ void CShaderAPIDx8::TexImageFromVTF( IVTFTexture *pVTF, int iVTFFrame )
 #else
 	info.m_bTextureIsLockable = ( tex.m_Flags & Texture_t::IS_LOCKABLE ) != 0;
 #endif
+#ifdef PSVITA
+	printf( "[VITA_STEP] TexImageFromVTF: BEFORE VTF checks, pVTF=%p Depth=%d IsCubeMap=%d\n",
+		pVTF, pVTF->Depth(), pVTF->IsCubeMap() );
+#endif
 	if ( pVTF->Depth() > 1 )
 	{
 		LoadVolumeTextureFromVTF( info, pVTF, iVTFFrame );
@@ -8372,12 +8518,24 @@ void CShaderAPIDx8::TexImageFromVTF( IVTFTexture *pVTF, int iVTFFrame )
 		else
 		{
 			info.m_CubeFaceID = (D3DCUBEMAP_FACES)6;
+#ifdef PSVITA
+			printf( "[VITA_STEP] TexImageFromVTF: LoadTextureFromVTF (fallback cubemap)\n" );
+#endif
 			LoadTextureFromVTF( info, pVTF, iVTFFrame );
+#ifdef PSVITA
+			printf( "[VITA_STEP] TexImageFromVTF: LoadTextureFromVTF returned\n" );
+#endif
 		}
 	}
 	else
 	{
+#ifdef PSVITA
+		printf( "[VITA_STEP] TexImageFromVTF: LoadTextureFromVTF (2D)\n" );
+#endif
 		LoadTextureFromVTF( info, pVTF, iVTFFrame );
+#ifdef PSVITA
+		printf( "[VITA_STEP] TexImageFromVTF: LoadTextureFromVTF returned\n" );
+#endif
 	}
 	SetModifyTexture( info.m_pTexture );
 }
@@ -8478,6 +8636,9 @@ void CShaderAPIDx8::TexLodBias( float bias )
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::TexWrap( ShaderTexCoordComponent_t coord, ShaderTexWrapMode_t wrapMode )
 {
+#ifdef PSVITA
+	printf( "[VITA_TEXTURE] CShaderAPIDx8::TexWrap(coord=%d,mode=%d)\n", coord, wrapMode );
+#endif
 	LOCK_SHADERAPI();
 
 	ShaderAPITextureHandle_t hModifyTexture = GetModifyTextureHandle();
@@ -8521,6 +8682,9 @@ void CShaderAPIDx8::TexWrap( ShaderTexCoordComponent_t coord, ShaderTexWrapMode_
 
 void CShaderAPIDx8::TexMinFilter( ShaderTexFilterMode_t texFilterMode )
 {
+#ifdef PSVITA
+	printf( "[VITA_TEXTURE] CShaderAPIDx8::TexMinFilter(%d)\n", texFilterMode );
+#endif
 	LOCK_SHADERAPI();
 
 	ShaderAPITextureHandle_t hModifyTexture = GetModifyTextureHandle();
@@ -8570,6 +8734,9 @@ void CShaderAPIDx8::TexMinFilter( ShaderTexFilterMode_t texFilterMode )
 
 void CShaderAPIDx8::TexMagFilter( ShaderTexFilterMode_t texFilterMode )
 {
+#ifdef PSVITA
+	printf( "[VITA_TEXTURE] CShaderAPIDx8::TexMagFilter(%d)\n", texFilterMode );
+#endif
 	LOCK_SHADERAPI();
 
 	ShaderAPITextureHandle_t hModifyTexture = GetModifyTextureHandle();
@@ -11489,6 +11656,9 @@ static void CommitSetViewports( IDirect3DDevice9 *pDevice, const DynamicState_t 
 
 void CShaderAPIDx8::SetViewports( int nCount, const ShaderViewport_t* pViewports )
 {
+#ifdef PSVITA
+	printf( "[VITA_TRACE] CShaderAPIDx8::SetViewports(nCount=%d, x=%d, y=%d, w=%d, h=%d)\n", nCount, pViewports[0].m_nTopLeftX, pViewports[0].m_nTopLeftY, pViewports[0].m_nWidth, pViewports[0].m_nHeight );
+#endif
 	Assert( nCount == 1 && pViewports[0].m_nVersion == SHADER_VIEWPORT_VERSION );
 	if ( nCount != 1 )
 		return;
@@ -11672,6 +11842,9 @@ void CShaderAPIDx8::HandleDeviceLost()
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::ClearColor3ub( unsigned char r, unsigned char g, unsigned char b )
 {
+#ifdef PSVITA
+	printf( "[VITA_TRACE] CShaderAPIDx8::ClearColor3ub(%d,%d,%d)\n", r, g, b );
+#endif
 	LOCK_SHADERAPI();
 	float a = 255;//(r * 0.30f + g * 0.59f + b * 0.11f) / MAX_HDR_OVERBRIGHT;
 
@@ -11681,6 +11854,9 @@ void CShaderAPIDx8::ClearColor3ub( unsigned char r, unsigned char g, unsigned ch
 
 void CShaderAPIDx8::ClearColor4ub( unsigned char r, unsigned char g, unsigned char b, unsigned char a )
 {
+#ifdef PSVITA
+	printf( "[VITA_TRACE] CShaderAPIDx8::ClearColor4ub(%d,%d,%d,%d)\n", r, g, b, a );
+#endif
 	LOCK_SHADERAPI();
 	m_DynamicState.m_ClearColor = D3DCOLOR_ARGB(a,r,g,b);
 }
@@ -11793,6 +11969,9 @@ void CShaderAPIDx8::PerformFullScreenStencilOperation( void )
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::ClearBuffers( bool bClearColor, bool bClearDepth, bool bClearStencil, int renderTargetWidth, int renderTargetHeight )
 {
+#ifdef PSVITA
+	printf( "[VITA_TRACE] CShaderAPIDx8::ClearBuffers(c=%d,d=%d,s=%d,w=%d,h=%d)\n", (int)bClearColor, (int)bClearDepth, (int)bClearStencil, renderTargetWidth, renderTargetHeight );
+#endif
 	LOCK_SHADERAPI();
 	if ( ShaderUtil()->GetConfig().m_bSuppressRendering )
 		return;
@@ -12269,8 +12448,13 @@ void CShaderAPIDx8::CopyBitsFromHostSurface( IDirect3DSurface* pSurfaceBits,
 	if ( !FAILED( hr ) )
 	{
 		unsigned char *pImage = (unsigned char *)lockedRect.pBits;
+#ifdef PSVITA
+		ImageLoader::ConvertImageFormat( (unsigned char *)pImage, srcFormat,
+			pData, dstFormat, dstRect.width, dstRect.height, lockedRect.Pitch, nDstStride );
+#else
 		ShaderUtil()->ConvertImageFormat( (unsigned char *)pImage, srcFormat,
 			pData, dstFormat, dstRect.width, dstRect.height, lockedRect.Pitch, nDstStride );
+#endif
 
 		hr = pSurfaceBits->UnlockRect( );
 	}
@@ -13144,8 +13328,12 @@ float CShaderAPIDx8::GetLightMapScaleFactor( void ) const
 void CShaderAPIDx8::SetToneMappingScaleLinear( const Vector &scale )
 {
 #ifdef PSVITA
-	if ( !g_pHardwareConfig )
+	printf( "[VITA_GAP] CShaderAPIDx8::SetToneMappingScaleLinear\n" );
+	if ( !g_pHardwareConfig || !g_pShaderDevice )
+	{
+		printf( "[VITA_GAP] SetToneMappingScaleLinear: g_pHardwareConfig=%p g_pShaderDevice=%p, skipping\n", g_pHardwareConfig, g_pShaderDevice );
 		return;
+	}
 #endif
 	if ( g_pHardwareConfig->SupportsPixelShaders_2_0() )
 	{

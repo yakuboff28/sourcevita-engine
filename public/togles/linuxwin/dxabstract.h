@@ -569,7 +569,7 @@ struct TOGL_CLASS IDirect3DDevice9 : public IUnknown
 
 	void TOGLMETHODCALLTYPE AcquireThreadOwnership( );
 	void TOGLMETHODCALLTYPE ReleaseThreadOwnership( );
-	inline uintp TOGLMETHODCALLTYPE GetCurrentOwnerThreadId() const { return m_ctx->m_nCurOwnerThreadId; }
+	inline uintp TOGLMETHODCALLTYPE GetCurrentOwnerThreadId() const { if (!m_ctx) return 0; return m_ctx->m_nCurOwnerThreadId; }
 
 	FORCEINLINE void TOGLMETHODCALLTYPE SetMaxUsedVertexShaderConstantsHint( uint nMaxReg );
 	void TOGLMETHODCALLTYPE SetMaxUsedVertexShaderConstantsHintNonInline( uint nMaxReg );
@@ -1215,7 +1215,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetStreamSource(UINT St
 	// so we need an array to track these.
 	// OK, we are being given the stride, we don't need to calc it..
 
-	GLMPRINTF(("-X- IDirect3DDevice9::SetStreamSource setting stream #%d to D3D buf %p (GL name %d); offset %d, stride %d", StreamNumber, pStreamData, (pStreamData) ? pStreamData->m_vtxBuffer->m_name: -1, OffsetInBytes, Stride));
+	GLMPRINTF(("-X- IDirect3DDevice9::SetStreamSource setting stream #%d to D3D buf %p (GL name %d); offset %d, stride %d", StreamNumber, pStreamData, (pStreamData && pStreamData->m_vtxBuffer) ? pStreamData->m_vtxBuffer->m_name: -1, OffsetInBytes, Stride));
 	
 	if ( !pStreamData )
 	{
@@ -1228,7 +1228,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetStreamSource(UINT St
 	{
 		// We do not support strides of 0
 		Assert( Stride > 0 );
-		m_vtx_buffers[ StreamNumber ] = pStreamData->m_vtxBuffer;
+		m_vtx_buffers[ StreamNumber ] = pStreamData->m_vtxBuffer ? pStreamData->m_vtxBuffer : m_pDummy_vtx_buffer;
 	}
 
 	m_streams[ StreamNumber ].m_vtxBuffer = pStreamData;

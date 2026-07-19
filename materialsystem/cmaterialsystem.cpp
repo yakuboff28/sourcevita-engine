@@ -3497,6 +3497,16 @@ void CMaterialSystem::BeginFrame( float frameTime )
 	if ( !ThreadInMainThread() || IsInFrame() )
 		return;
 
+#ifdef PSVITA
+	printf( "[VITA_GAP] CMaterialSystem::BeginFrame\n" );
+	if ( !g_pShaderAPI )
+	{
+		printf( "[VITA_GAP] CMaterialSystem::BeginFrame: g_pShaderAPI is NULL, skipping\n" );
+		m_bInFrame = true;
+		return;
+	}
+#endif
+
 	// check debug vars. we will use these to setup g_nDebugVarsSignature so that materials will
 	// rebuild their draw lists when debug modes changed.
 	g_nDebugVarsSignature = ( 
@@ -3510,39 +3520,38 @@ void CMaterialSystem::BeginFrame( float frameTime )
 	tmZoneFiltered( TELEMETRY_LEVEL0, 50, TMZF_NONE, "%s", __FUNCTION__ );
 
 	IMatRenderContextInternal *pRenderContext = GetRenderContextInternal();
-#ifdef PSVITA
-	printf("BeginFrame step1\n");
-#endif
 	if ( g_config.ForceHWSync() && (IsPC() || m_ThreadMode != MATERIAL_QUEUED_THREADED) )
 	{
 		tmZoneFiltered( TELEMETRY_LEVEL0, 50, TMZF_NONE, "ForceHardwareSync" );
+#ifdef PSVITA
+		printf( "[VITA_GAP] ForceHardwareSync\n" );
+		if ( !g_pShaderDevice )
+		{
+			printf( "[VITA_GAP] g_pShaderDevice NULL, skipping ForceHardwareSync\n" );
+		}
+		else
+#endif
 		pRenderContext->ForceHardwareSync();
 	}
 
 #ifdef PSVITA
-	printf("BeginFrame step2 MarkRenderDataUnused\n");
+	printf( "[VITA_GAP] MarkRenderDataUnused\n" );
 #endif
 	pRenderContext->MarkRenderDataUnused( true );
 #ifdef PSVITA
-	printf("BeginFrame step3 pRC->BeginFrame\n");
+	printf( "[VITA_GAP] BeginFrame (-> CShaderAPIDx8::BeginFrame)\n" );
 #endif
 	pRenderContext->BeginFrame();
 #ifdef PSVITA
-	printf("BeginFrame step4 SetFrameTime\n");
+	printf( "[VITA_GAP] SetFrameTime\n" );
 #endif
 	pRenderContext->SetFrameTime( frameTime );
 #ifdef PSVITA
-	printf("BeginFrame step5a\n");
+	printf( "[VITA_GAP] SetToneMappingScaleLinear\n" );
 #endif
 	pRenderContext->SetToneMappingScaleLinear( Vector( 1,1,1) );
-#ifdef PSVITA
-	printf("BeginFrame step5b\n");
-#endif
 
 	Assert( !m_bInFrame );
-#ifdef PSVITA
-	printf("BeginFrame step6 m_bInFrame=true\n");
-#endif
 	m_bInFrame = true;
 }
 

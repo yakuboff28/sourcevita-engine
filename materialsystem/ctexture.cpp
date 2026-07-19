@@ -2164,6 +2164,20 @@ void CTexture::Modify( int iFrame )
 {
 	Assert( iFrame >= 0 && iFrame < m_nFrameCount );
 	Assert( HasBeenAllocated() );
+#ifdef PSVITA
+	printf( "[VITA] CTexture::Modify: this=%p iFrame=%d m_pTextureHandles=%p g_pShaderAPI=%p m_nFrameCount=%d\n",
+		this, iFrame, m_pTextureHandles, g_pShaderAPI, m_nFrameCount );
+	if ( !g_pShaderAPI || !m_pTextureHandles )
+	{
+		printf( "[VITA] CTexture::Modify: NULL g_pShaderAPI or m_pTextureHandles, skipping\n" );
+		return;
+	}
+	if ( iFrame < 0 || iFrame >= m_nFrameCount )
+	{
+		printf( "[VITA] CTexture::Modify: iFrame %d out of range [0,%d), skipping\n", iFrame, m_nFrameCount );
+		return;
+	}
+#endif
 	g_pShaderAPI->ModifyTexture( m_pTextureHandles[iFrame] );
 }
 

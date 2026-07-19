@@ -379,6 +379,7 @@ def build(bld):
 		use      = libs,
 		install_path = install_path,
 		subsystem = bld.env.MSVC_SUBSYSTEM,
-		idx      = bld.get_taskgen_count()
+		idx      = bld.get_taskgen_count(),
+		cxxflags = ['-Wno-class-memaccess', '-Wno-cast-align']
 	)
 

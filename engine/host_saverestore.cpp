@@ -187,7 +187,7 @@ public:
 	CSaveMemory()
 	{
 		MEM_ALLOC_CREDIT();
-		Init( 32*1024*1024, 64, 2*1024*1024 + 192*1024 );
+		Init( 16*1024*1024, 64, 2*1024*1024 + 192*1024 );
 	}
 
 	int m_nSaveAllocs;

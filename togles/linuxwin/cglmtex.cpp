@@ -3505,7 +3505,7 @@ ConVar	gl_enabletexsubimage( "gl_enabletexsubimage", "1" );
 
 void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDataWrite )
 {
-	printf( "[VITA_TRACE_TEX] WriteTexels: enter this=%p desc=%p writeWholeSlice=%d noDataWrite=%d\n", (void*)this, (void*)desc, (int)writeWholeSlice, (int)noDataWrite );
+	// [VITA_TRACE_TEX] WriteTexels: enter this=%p desc=%p writeWholeSlice=%d noDataWrite=%d\n", (void*)this, (void*)desc, (int)writeWholeSlice, (int)noDataWrite );
 	
 	//if ( m_nBindlessHashNumEntries )
 	//	return;
@@ -3515,7 +3515,7 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	bool needsExpand = false;
 	char *expandTemp = NULL;
 	
-	printf( "[VITA_TRACE_TEX] WriteTexels: before format switch, m_layout=%p\n", (void*)m_layout );
+	// [VITA_TRACE_TEX] WriteTexels: before format switch, m_layout=%p\n", (void*)m_layout );
 	switch( m_layout->m_format->m_d3dFormat)
 	{
 		case D3DFMT_V8U8:
@@ -3528,20 +3528,17 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 		}
 		break;
 	}
-	printf( "[VITA_TRACE_TEX] WriteTexels: after switch, writeWholeSlice=%d\n", (int)writeWholeSlice );
+	// [VITA_TRACE_TEX] WriteTexels: after switch, writeWholeSlice=%d\n", (int)writeWholeSlice );
 	
 	if (writeWholeSlice)
 	{
 		writeBox.xmin = writeBox.ymin = writeBox.zmin = 0;
 
-		printf( "[VITA_TRACE_TEX] WriteTexels: before m_slices access, m_layout=%p m_sliceCount=%d sliceIndex=%d\n", 
-			(void*)m_layout, m_layout->m_sliceCount, desc->m_sliceIndex );
+		// [VITA_TRACE_TEX] WriteTexels: before m_slices access
 		writeBox.xmax = m_layout->m_slices[ desc->m_sliceIndex ].m_xSize;
 		writeBox.ymax = m_layout->m_slices[ desc->m_sliceIndex ].m_ySize;
 		writeBox.zmax = m_layout->m_slices[ desc->m_sliceIndex ].m_zSize;
-		printf( "[VITA_TRACE_TEX] WriteTexels: after m_slices, writeBox=%d,%d,%d-%d,%d,%d\n",
-			writeBox.xmin, writeBox.ymin, writeBox.zmin,
-			writeBox.xmax, writeBox.ymax, writeBox.zmax );
+		// [VITA_TRACE_TEX] WriteTexels: after m_slices
 	}
 	else
 	{
@@ -3552,7 +3549,7 @@ void CGLMTex::WriteTexels( GLMTexLockDesc *desc, bool writeWholeSlice, bool noDa
 	// to get this running we will just always slam TMU 0 and let the draw time code fix it back
 	// a later optimization would be to hoist the bind call to the caller, do it exactly once
 	
-	printf( "[VITA_TRACE_TEX] WriteTexels: before m_ctx->m_samplers access, m_ctx=%p\n", (void*)m_ctx );
+	// [VITA_TRACE_TEX] WriteTexels: before m_ctx->m_samplers access, m_ctx=%p\n", (void*)m_ctx );
 	CGLMTex *pPrevTex = m_ctx->m_samplers[0].m_pBoundTex;
 	m_ctx->BindTexToTMU( this, 0 );		// SelectTMU(n) is a side effect
 
@@ -3977,9 +3974,9 @@ void CGLMTex::Unlock( GLMTexLockParams *params )
 	g_TelemetryGPUStats.m_nTotalTexLocksAndUnlocks++;
 #endif
 
-	printf( "[VITA_TRACE_TEX] Unlock: enter, this=%p m_ctx=%p m_lockCount=%d\n", (void*)this, (void*)m_ctx, m_lockCount );
+	// [VITA_TRACE_TEX] Unlock: enter, this=%p m_ctx=%p m_lockCount=%d\n", (void*)this, (void*)m_ctx, m_lockCount );
 	if (!m_ctx) {
-		printf( "[VITA_TRACE_TEX] Unlock: m_ctx is NULL, returning\n" );
+		// [VITA_TRACE_TEX] Unlock: m_ctx is NULL, returning\n" );
 		return;
 	}
 
@@ -3989,11 +3986,11 @@ void CGLMTex::Unlock( GLMTexLockParams *params )
 
 	int i=0;
 	bool found = false;
-	printf( "[VITA_TRACE_TEX] Unlock: before while, m_ctx->m_texLocks.Count()=%d\n", m_ctx->m_texLocks.Count() );
+	// [VITA_TRACE_TEX] Unlock: before while, m_ctx->m_texLocks.Count()=%d\n", m_ctx->m_texLocks.Count() );
 	while( !found && (i<m_ctx->m_texLocks.Count()) )
 	{
 		GLMTexLockDesc *desc = &m_ctx->m_texLocks[i];
-		printf( "[VITA_TRACE_TEX] Unlock: loop i=%d desc=%p desc->m_req.m_tex=%p desc->m_active=%d\n", i, (void*)desc, (void*)desc->m_req.m_tex, desc->m_active );
+		// [VITA_TRACE_TEX] Unlock: loop i=%d desc=%p desc->m_req.m_tex=%p desc->m_active=%d\n", i, (void*)desc, (void*)desc->m_req.m_tex, desc->m_active );
 		
 		// is lock at index 'i' targeted at the texture/face/mip in question?
 		if ( (desc->m_req.m_tex == this) && (desc->m_req.m_face == params->m_face) & (desc->m_req.m_mip == params->m_mip) && (desc->m_active) )
@@ -4009,24 +4006,24 @@ void CGLMTex::Unlock( GLMTexLockParams *params )
 
 	if (!found)
 	{
-		printf( "[VITA_TRACE_TEX] Unlock: NOT FOUND, calling GLMStop\n" );
+		// [VITA_TRACE_TEX] Unlock: NOT FOUND, calling GLMStop\n" );
 		GLMStop();	// bad news
 	}
 	
-	printf( "[VITA_TRACE_TEX] Unlock: found desc, m_lockCount before=%d\n", m_lockCount );
+	// [VITA_TRACE_TEX] Unlock: found desc, m_lockCount before=%d\n", m_lockCount );
 	
 	// found - so drop lock count
 	m_lockCount--;
 	
 	if (m_lockCount <0)
 	{
-		printf( "[VITA_TRACE_TEX] Unlock: m_lockCount < 0, GLMStop\n" );
+		// [VITA_TRACE_TEX] Unlock: m_lockCount < 0, GLMStop\n" );
 		GLMStop();	// bad news
 	}			
 
 	if (m_lockCount==0)
 	{
-		printf( "[VITA_TRACE_TEX] Unlock: m_lockCount==0, writing texels\n" );
+		// [VITA_TRACE_TEX] Unlock: m_lockCount==0, writing texels\n" );
 		
 		// there should not be any active locks remaining on this texture.
 
@@ -4041,25 +4038,25 @@ void CGLMTex::Unlock( GLMTexLockParams *params )
 		while( j<m_ctx->m_texLocks.Count() )
 		{
 			GLMTexLockDesc *desc = &m_ctx->m_texLocks[j];
-			printf( "[VITA_TRACE_TEX] Unlock: j=%d desc=%p m_tex=%p\n", j, (void*)desc, (void*)desc->m_req.m_tex );
+			// [VITA_TRACE_TEX] Unlock: j=%d desc=%p m_tex=%p\n", j, (void*)desc, (void*)desc->m_req.m_tex );
 			
 			if ( desc->m_req.m_tex == this )
 			{
 				// if it's active, something is wrong
 				if (desc->m_active)
 				{
-					printf( "[VITA_TRACE_TEX] Unlock: desc active, GLMStop\n" );
+					// [VITA_TRACE_TEX] Unlock: desc active, GLMStop\n" );
 					GLMStop();
 				}
 				
-				printf( "[VITA_TRACE_TEX] Unlock: before WriteTexels, sliceIndex=%d\n", desc->m_sliceIndex );
+				// [VITA_TRACE_TEX] Unlock: before WriteTexels, sliceIndex=%d\n", desc->m_sliceIndex );
 				
 				// write the texels
 				bool fullyDirty = false;
 				
-				printf( "[VITA_TRACE_TEX] Unlock: before m_sliceFlags access, m_sliceFlags.Count()=%d\n", m_sliceFlags.Count() );
+				// [VITA_TRACE_TEX] Unlock: before m_sliceFlags access, m_sliceFlags.Count()=%d\n", m_sliceFlags.Count() );
 				fullyDirty |= ((m_sliceFlags[ desc->m_sliceIndex ] & kSliceFullyDirty) != 0);
-				printf( "[VITA_TRACE_TEX] Unlock: after m_sliceFlags access\n" );
+				// [VITA_TRACE_TEX] Unlock: after m_sliceFlags access\n" );
 
 				// this is not optimal and will result in full downloads on any dirty.
 				// we're papering over the fact that subimage isn't done yet.
@@ -4069,10 +4066,10 @@ void CGLMTex::Unlock( GLMTexLockParams *params )
 				
 				// fullyDirty |= (m_sliceFlags[ desc->m_sliceIndex ] & kSliceStorageValid);
 				
-				printf( "[VITA_TRACE_TEX] Unlock: dynamic=%d m_mapped=%p\n", (m_layout->m_key.m_texFlags & kGLMTexDynamic) ? 1 : 0, (void*)m_mapped );
+				// [VITA_TRACE_TEX] Unlock: dynamic=%d m_mapped=%p\n", (m_layout->m_key.m_texFlags & kGLMTexDynamic) ? 1 : 0, (void*)m_mapped );
 				if( m_layout->m_key.m_texFlags & kGLMTexDynamic && m_mapped )
 				{
-					printf( "[VITA_TRACE_TEX] Unlock: PBO path, calling glUnmapBuffer\n" );
+					// [VITA_TRACE_TEX] Unlock: PBO path, calling glUnmapBuffer\n" );
 					gGL->glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
 
 					WriteTexels( desc, fullyDirty );
@@ -4081,61 +4078,59 @@ void CGLMTex::Unlock( GLMTexLockParams *params )
 				}
 				else
 				{
-					printf( "[VITA_TRACE_TEX] Unlock: calling WriteTexels directly\n" );
+					// [VITA_TRACE_TEX] Unlock: calling WriteTexels directly\n" );
 					WriteTexels( desc, fullyDirty  );
 				}
-				printf( "[VITA_TRACE_TEX] Unlock: after WriteTexels\n" );
+				// [VITA_TRACE_TEX] Unlock: after WriteTexels\n" );
 
 				// logical place to trigger preloading
 				// only do it for an RT tex, if it is not yet attached to any FBO.
 				// also, only do it if the slice number is the last slice in the tex.
-				printf( "[VITA_TRACE_TEX] Unlock: preload check, sliceIndex=%d m_sliceCount=%d m_texFlags=%x m_rtAttachCount=%d\n",
-					desc->m_sliceIndex, m_layout->m_sliceCount, m_layout->m_key.m_texFlags, m_rtAttachCount );
+				// [VITA_TRACE_TEX] Unlock: preload check
 				if ( desc->m_sliceIndex == (m_layout->m_sliceCount-1) )
 				{
 					if ( !(m_layout->m_key.m_texFlags & kGLMTexRenderable) || (m_rtAttachCount==0) )
 					{
-						printf( "[VITA_TRACE_TEX] Unlock: before PreloadTex\n" );
+						// [VITA_TRACE_TEX] Unlock: before PreloadTex\n" );
 						m_ctx->PreloadTex( this );
-						printf( "[VITA_TRACE_TEX] Unlock: after PreloadTex\n" );
+						// [VITA_TRACE_TEX] Unlock: after PreloadTex\n" );
 					}
 				}
 
-				printf( "[VITA_TRACE_TEX] Unlock: before FastRemove, j=%d\n", j );
+				// [VITA_TRACE_TEX] Unlock: before FastRemove, j=%d\n", j );
 				m_ctx->m_texLocks.FastRemove( j );	// remove from the pile, don't advance index
-				printf( "[VITA_TRACE_TEX] Unlock: after FastRemove\n" );
+				// [VITA_TRACE_TEX] Unlock: after FastRemove\n" );
 			}
 			else
 			{
-				printf( "[VITA_TRACE_TEX] Unlock: j++ not ours, m_tex=%p\n", (void*)desc->m_req.m_tex );
+				// [VITA_TRACE_TEX] Unlock: j++ not ours, m_tex=%p\n", (void*)desc->m_req.m_tex );
 				j++; // move on to next one
 			}
 		}
 		
-		printf( "[VITA_TRACE_TEX] Unlock: after inner while, clearing slice flags\n" );
+		// [VITA_TRACE_TEX] Unlock: after inner while, clearing slice flags\n" );
 		// clear the locked and full-dirty flags for all slices
 		for( int slice=0; slice < m_layout->m_sliceCount; slice++)
 		{
-			printf( "[VITA_TRACE_TEX] Unlock: slice=%d m_sliceFlags.Count()=%d\n", slice, m_sliceFlags.Count() );
+			// [VITA_TRACE_TEX] Unlock: slice=%d m_sliceFlags.Count()=%d\n", slice, m_sliceFlags.Count() );
 			m_sliceFlags[slice] &= ~( kSliceLocked | kSliceFullyDirty );
 		}
-		printf( "[VITA_TRACE_TEX] Unlock: after clearing slice flags\n" );
+		// [VITA_TRACE_TEX] Unlock: after clearing slice flags\n" );
 		
 		// The 3D texture upload code seems to rely on the host copy, probably
 		// because it reuploads the whole thing each slice; we only use 3D textures
 		// for the 32x32x32 colorpsace conversion lookups and debugging the problem
 		// would not save any more memory.
-		printf( "[VITA_TRACE_TEX] Unlock: checking backing free, m_texClientStorage=%d m_texGLTarget=%x m_backing=%p\n",
-			m_texClientStorage, (unsigned int)m_texGLTarget, (void*)m_backing );
+		// [VITA_TRACE_TEX] Unlock: checking backing free
 		if ( !m_texClientStorage && ( m_texGLTarget == GL_TEXTURE_2D ) && m_backing )
 		{
-			printf( "[VITA_TRACE_TEX] Unlock: freeing backing\n" );
+			// [VITA_TRACE_TEX] Unlock: freeing backing\n" );
 			free(m_backing);
 			m_backing = NULL;
 		}
-		printf( "[VITA_TRACE_TEX] Unlock: exit\n" );
+		// [VITA_TRACE_TEX] Unlock: exit\n" );
 	}
-	printf( "[VITA_TRACE_TEX] Unlock: final exit (m_lockCount != 0 path)\n" );
+	// [VITA_TRACE_TEX] Unlock: final exit (m_lockCount != 0 path)\n" );
 }
 
 #if defined( OSX )

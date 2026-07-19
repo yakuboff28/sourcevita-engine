@@ -31,13 +31,13 @@ def configure(conf):
 
 		conf.env.CFLAGS += [
 			'-march=armv7-a', '-mtune=cortex-a9', '-mfpu=neon', '-mfloat-abi=hard',
-			'-fsigned-char', '-fPIC',
+			'-fsigned-char', '-fno-PIC', '-fno-PIE',
 			'--sysroot=%s' % sysroot,
 		]
 
 		conf.env.CXXFLAGS += [
 			'-march=armv7-a', '-mtune=cortex-a9', '-mfpu=neon', '-mfloat-abi=hard',
-			'-fsigned-char', '-fPIC', '-std=c++11', '-fpermissive', '-fno-exceptions',
+			'-fsigned-char', '-fno-PIC', '-fno-PIE', '-std=c++11', '-fpermissive', '-fno-exceptions',
 			'--sysroot=%s' % sysroot,
 		]
 

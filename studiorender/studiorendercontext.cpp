@@ -735,6 +735,8 @@ void CStudioRenderContext::R_StudioBuildMeshGroup( const char *pModelName, bool 
 	{
 		const mstudio_meshvertexdata_t *vertData = GetFatVertexData( pMesh, pStudioHdr );
 		Assert( vertData );
+		if ( !vertData )
+			return bBadBoneWeights;
 
 		for ( i = 0; i < pStripGroup->numVerts; ++i )
 		{

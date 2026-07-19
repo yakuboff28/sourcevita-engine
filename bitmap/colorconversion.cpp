@@ -1255,6 +1255,15 @@ bool ConvertImageFormat( const uint8 *src, ImageFormat srcImageFormat,
  					     uint8 *dst, ImageFormat dstImageFormat, 
 						 int width, int height, int srcStride, int dstStride )
 {
+#ifdef PSVITA
+	printf( "[VITA_CONVERT] ENTER: src=%p srcFmt=%d dst=%p dstFmt=%d w=%d h=%d srcStride=%d dstStride=%d\n",
+		src, srcImageFormat, dst, dstImageFormat, width, height, srcStride, dstStride );
+	if ( !src || !dst )
+	{
+		printf( "[VITA_CONVERT] ABORTING: src=%p dst=%p\n", src, dst );
+		return false;
+	}
+#endif
 	// HDRFIXME: WE NEED A BIGGER INTERMEDIATE FORMAT!!!!!
 	if ( srcImageFormat == IMAGE_FORMAT_RGBA16161616 )
 	{
@@ -1526,7 +1535,13 @@ bool ConvertImageFormat( const uint8 *src, ImageFormat srcImageFormat,
 		}
 		
 		// format conversion
+#ifdef PSVITA
+		printf( "[VITA_CONVERT] BEFORE alloca\n" );
+#endif
 		uint8 *lineBufRGBA8888 = (uint8 *)_alloca(width*4);
+#ifdef PSVITA
+		printf( "[VITA_CONVERT] AFTER alloca, lineBuf=%p\n", lineBufRGBA8888 );
+#endif
 		
 		UserFormatToRGBA8888Func_t userFormatToRGBA8888Func;
 		RGBA8888ToUserFormatFunc_t RGBA8888ToUserFormatFunc;
@@ -1534,19 +1549,36 @@ bool ConvertImageFormat( const uint8 *src, ImageFormat srcImageFormat,
 		userFormatToRGBA8888Func = GetUserFormatToRGBA8888Func_t( srcImageFormat );
 		RGBA8888ToUserFormatFunc = GetRGBA8888ToUserFormatFunc_t( dstImageFormat );
 		
+#ifdef PSVITA
+		printf( "[VITA_CONVERT] AFTER func ptr lookup: src2rgba=%p rgba2dst=%p\n", 
+			(void*)userFormatToRGBA8888Func, (void*)RGBA8888ToUserFormatFunc );
+#endif
 		if ( !userFormatToRGBA8888Func || !RGBA8888ToUserFormatFunc )
 		{
+#ifdef PSVITA
+			printf( "[VITA_CONVERT] NULL func ptr, returning false\n" );
+#endif
 			return false;
 		}
 
+#ifdef PSVITA
+		printf( "[VITA_CONVERT] BEFORE loop: h=%d w=%d srcStride=%d dstStride=%d\n", height, width, srcStride, dstStride );
+#endif
 		for ( line = 0; line < height; line++ )
 		{
+#ifdef PSVITA
+			printf( "[VITA_CONVERT] loop line=%d src+off=%p dst+off=%p\n", line, src + line * srcStride, dst + line * dstStride );
+#endif
 			userFormatToRGBA8888Func( src + line * srcStride, lineBufRGBA8888, width );
 			RGBA8888ToUserFormatFunc( lineBufRGBA8888, dst + line * dstStride, width );
 		}
+#ifdef PSVITA
+		printf( "[VITA_CONVERT] BEFORE return true\n" );
+#endif
 		return true;
 	}
 }
+
 
 
 
@@ -2003,6 +2035,9 @@ void RGBA8888ToBGRA8888( const uint8 *src, uint8 *dst, int numPixels )
 
 void RGBA8888ToBGRX8888( const uint8 *src, uint8 *dst, int numPixels )
 {
+#ifdef PSVITA
+	printf( "[VITA_CONV_FUNC] RGBA8888ToBGRX8888: src=%p dst=%p n=%d\n", src, dst, numPixels );
+#endif
 	const uint8 *endSrc = src + numPixels * 4;
 	for ( ; src < endSrc; src += 4, dst += 4 )
 	{
@@ -2010,6 +2045,9 @@ void RGBA8888ToBGRX8888( const uint8 *src, uint8 *dst, int numPixels )
 		dst[1] = src[1];
 		dst[2] = src[0];
 	}
+#ifdef PSVITA
+	printf( "[VITA_CONV_FUNC] RGBA8888ToBGRX8888: DONE\n" );
+#endif
 }
 
 void RGBA8888ToBGR565( const uint8 *src, uint8 *dst, int numPixels )
@@ -2096,6 +2134,9 @@ void ABGR8888ToRGBA8888( const uint8 *src, uint8 *dst, int numPixels )
 
 void RGB888ToRGBA8888( const uint8 *src, uint8 *dst, int numPixels )
 {
+#ifdef PSVITA
+	printf( "[VITA_CONV_FUNC] RGB888ToRGBA8888: src=%p dst=%p n=%d\n", src, dst, numPixels );
+#endif
 	const uint8 *endSrc = src + numPixels * 3;
 	for ( ; src < endSrc; src += 3, dst += 4 )
 	{
@@ -2104,6 +2145,9 @@ void RGB888ToRGBA8888( const uint8 *src, uint8 *dst, int numPixels )
 		dst[2] = src[2];
 		dst[3] = 255;
 	}
+#ifdef PSVITA
+	printf( "[VITA_CONV_FUNC] RGB888ToRGBA8888: DONE\n" );
+#endif
 }
 
 void BGR888ToRGBA8888( const uint8 *src, uint8 *dst, int numPixels )

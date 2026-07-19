@@ -117,6 +117,7 @@ void SCR_BeginLoadingPlaque( void )
 //-----------------------------------------------------------------------------
 void SCR_EndLoadingPlaque( void )
 {
+#ifndef PSVITA
 	if ( scr_drawloading )
 	{
 		// let the UI know we're finished
@@ -132,6 +133,7 @@ void SCR_EndLoadingPlaque( void )
 	}
 
 	g_pMatchmaking->OnLevelLoadingFinished();
+#endif
 
 	scr_disabled_for_loading = false;
 	scr_drawloading = false;

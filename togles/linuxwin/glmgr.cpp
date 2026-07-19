@@ -79,6 +79,14 @@ extern void convert_texture( GLenum &internalformat, GLsizei width, GLsizei heig
 
 char g_nullFragmentProgramText [] =
 {
+#ifdef PSVITA
+	"#version 100\n"
+	"precision mediump float;\n"
+	"void main()\n"
+	"{\n"
+	"gl_FragColor = vec4( 0.0, 0.0, 0.0, 1.0 );\n"
+	"}\n"
+#else
 	"#version 300 es\n"
 	"precision mediump float;\n"
 	"out vec4 _gl_FragColor;\n"
@@ -86,11 +94,25 @@ char g_nullFragmentProgramText [] =
 	"{\n"
 	"_gl_FragColor = vec4( 0.0, 0.0, 0.0, 1.0 );\n"
 	"}\n"
+#endif
 };
 
 // make dummy programs for doing texture preload via dummy draw
 char g_preloadTexVertexProgramText[] = // Гроб гроб кладбище пидор
 {
+#ifdef PSVITA
+	"#version 100\n"
+	"precision mediump float;\n"
+	"varying vec4 otex;\n"
+	"void main()  \n"
+	"{\n"
+	"vec4 pos = vec4( 0.1, 0.1, 0.1, 0.1 );\n"
+	"vec4 tex = vec4( 0.0, 0.0, 0.0, 0.0 );\n"
+	"\n"
+	"gl_Position = pos;\n"
+	"otex = tex;  \n"
+	"}  \n"
+#else
 	"#version 300 es\n"
 	"precision mediump float;\n"
 	"out vec4 otex;\n"
@@ -102,10 +124,28 @@ char g_preloadTexVertexProgramText[] = // Гроб гроб кладбище п�
 	"gl_Position = pos;\n"
 	"otex = tex;  \n"
 	"}  \n"
+#endif
 };
 
 char g_preload2DTexFragmentProgramText[] =
 {
+#ifdef PSVITA
+	"#version 100\n"
+	"precision mediump float;\n"
+	"varying vec4 otex;\n"
+	"//SAMPLERMASK-8000		// may not be needed  \n"
+	"//HIGHWATER-30			// may not be needed  \n"
+	"  \n"
+	"uniform vec4 pc[31];  \n"
+	"uniform sampler2D sampler15;  \n"
+	"  \n"
+	"void main()  \n"
+	"{  \n"
+	"vec4 r0;  \n"
+	"r0 = texture2D( sampler15, otex.xy );  \n"
+	"gl_FragColor = r0;	//discard;  \n"
+	"}  \n"
+#else
 	"#version 300 es\n"
 	"precision mediump float;\n"
 	"out vec4 _gl_FragColor;\n"		
@@ -122,10 +162,28 @@ char g_preload2DTexFragmentProgramText[] =
 	"r0 = texture( sampler15, otex.xy );  \n"
 	"_gl_FragColor = r0;	//discard;  \n"
 	"}  \n"
+#endif
 };
 
 char g_preload3DTexFragmentProgramText[] =
 {
+#ifdef PSVITA
+	"#version 100\n"
+	"precision mediump float;\n"
+	"varying vec4 otex;\n"
+	"//SAMPLERMASK-8000		// may not be needed  \n"
+	"//HIGHWATER-30			// may not be needed  \n"
+	"  \n"
+	"uniform vec4 pc[31];  \n"
+	"uniform sampler3D sampler15;  \n"
+	"  \n"
+	"void main()  \n"
+	"{  \n"
+	"vec4 r0;  \n"
+	"r0 = texture3D( sampler15, otex.xyz );  \n"
+	"gl_FragColor = vec4(0,0,0,0);	//discard;  \n"
+	"}  \n"
+#else
 	"#version 300 es\n"
 	"precision mediump float;\n"
 	"out vec4 _gl_FragColor;\n"	
@@ -143,10 +201,28 @@ char g_preload3DTexFragmentProgramText[] =
 	"r0 = texture( sampler15, otex.xyz );  \n"
 	"_gl_FragColor = vec4(0,0,0,0);	//discard;  \n"
 	"}  \n"
+#endif
 };
 
 char g_preloadCubeTexFragmentProgramText[] =
 {
+#ifdef PSVITA
+	"#version 100\n"
+	"precision mediump float;\n"
+	"varying vec4 otex;\n"
+       "//SAMPLERMASK-8000             // may not be needed  \n"
+       "//HIGHWATER-30                 // may not be needed  \n"
+	"  \n"
+	"uniform vec4 pc[31];  \n"
+	"uniform samplerCube sampler15;  \n"
+	"  \n"
+	"void main()  \n"
+	"{  \n"
+	"vec4 r0;  \n"
+	"r0 = textureCube( sampler15, otex.xyz );  \n"
+	"gl_FragColor = r0;	//discard;  \n"
+	"}  \n"
+#else
 	"#version 300 es\n"
 	"precision mediump float;\n"
 	"in vec4 otex;\n"
@@ -163,6 +239,7 @@ char g_preloadCubeTexFragmentProgramText[] =
 	"r0 = texture( sampler15, otex.xyz );  \n"
 	"_gl_FragColor = r0;	//discard;  \n"
 	"}  \n"
+#endif
 };
 
 const char* glSourceToString(GLenum source)
@@ -1827,9 +1904,21 @@ void GLMContext::DelProgram( CGLMProgram *pProg )
 void GLMContext::NullProgram( void )
 {
 	if (!this) return;
+#ifdef PSVITA
+	printf("[VITA_0x14] NullProgram: before glUseProgram(0)\n");
+#endif
 	gGL->glUseProgram( 0 );
+#ifdef PSVITA
+	printf("[VITA_0x14] NullProgram: after glUseProgram(0), before m_pBoundPair=NULL\n");
+#endif
 	m_pBoundPair = NULL;
+#ifdef PSVITA
+	printf("[VITA_0x14] NullProgram: after m_pBoundPair=NULL, before m_bDirtyPrograms=true\n");
+#endif
 	m_bDirtyPrograms = true;
+#ifdef PSVITA
+	printf("[VITA_0x14] NullProgram: done\n");
+#endif
 }
 
 void GLMContext::SetDrawingLang( EGLMProgramLang lang, bool immediate )
@@ -1924,6 +2013,10 @@ GLMVertexSetup g_blank_setup;
 
 void GLMContext::Clear( bool color, unsigned long colorValue, bool depth, float depthValue, bool stencil, unsigned int stencilValue, GLScissorBox_t *box )
 {
+#if defined(PSVITA)
+	if (!this) return;
+	printf("[VITA_0x14] GLMContext::Clear: start (color=%d depth=%d stencil=%d)\n", color, depth, stencil);
+#endif
 	GLM_FUNC;
 		
 	++m_nBatchCounter;
@@ -2026,7 +2119,13 @@ void GLMContext::Clear( bool color, unsigned long colorValue, bool depth, float 
 			m_ScissorBox.Write( &scissorBoxNew );
 		}
 
+#ifdef PSVITA
+		printf("[VITA_0x14] GLMContext::Clear: before glClear(mask=0x%x)\n", mask);
+#endif
 		gGL->glClear( mask );
+#ifdef PSVITA
+		printf("[VITA_0x14] GLMContext::Clear: after glClear\n");
+#endif
 
 		if (subrect)
 		{
@@ -2056,6 +2155,9 @@ void GLMContext::Clear( bool color, unsigned long colorValue, bool depth, float 
 #if GLMDEBUG
 		DebugHook( &info );
 	} while (info.m_loop);
+#endif
+#ifdef PSVITA
+	printf("[VITA_0x14] GLMContext::Clear: done\n");
 #endif
 }
 
@@ -2087,6 +2189,9 @@ static	ConVar gl_texlayoutstats ("gl_texlayoutstats", "0" );
 
 void GLMContext::BeginFrame( void )
 {
+#ifdef PSVITA
+	printf( "[VITA_GAP] GLMContext::BeginFrame, gGL=%p\n", (void*)gGL );
+#endif
 	GLM_FUNC;
 
 	m_debugFrameIndex++;
@@ -2104,6 +2209,14 @@ void GLMContext::BeginFrame( void )
 	}
 
 	// scrub some critical shock absorbers
+#ifdef PSVITA
+	printf( "[VITA_GAP] BeginFrame: disabling vertex attrib arrays\n" );
+	if ( !gGL )
+	{
+		printf( "[VITA_GAP] gGL is NULL, skipping GL calls in BeginFrame\n" );
+		return;
+	}
+#endif
 	for( int i=0; i< 16; i++)
 	{
 		gGL->glDisableVertexAttribArray( i );						// enable GLSL attribute- this is just client state - will be turned back off
@@ -3073,6 +3186,9 @@ void GLMContext::MarkAllSamplersDirty()
 
 void GLMContext::FlushDrawStatesNoShaders( )
 {
+#ifdef PSVITA
+	printf("[VITA_0x14] FlushDrawStatesNoShaders: start\n");
+#endif
 	Assert( ( m_drawingFBO == m_boundDrawFBO ) && ( m_drawingFBO == m_boundReadFBO ) ); // this check MUST succeed
 
 	GLM_FUNC;
@@ -3080,6 +3196,9 @@ void GLMContext::FlushDrawStatesNoShaders( )
 	GL_BATCH_PERF( m_FlushStats.m_nTotalBatchFlushes++; )
 			
 	NullProgram();
+#ifdef PSVITA
+	printf("[VITA_0x14] FlushDrawStatesNoShaders: done\n");
+#endif
 }
 
 #if GLMDEBUG

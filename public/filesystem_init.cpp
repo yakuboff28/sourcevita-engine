@@ -365,8 +365,8 @@ bool FileSystem_GetExecutableDir( char *exedir, int exeDirLen )
 static bool FileSystem_GetBaseDir( char *baseDir, int baseDirLen )
 {
 #ifdef PSVITA
-	// Vita: hardcode app0: as the base directory (installation root).
-	Q_strncpy( baseDir, "app0:", baseDirLen );
+	// Vita: hardcode ux0:data/TheOrangeBox/ as the base directory.
+	Q_strncpy( baseDir, "ux0:data/TheOrangeBox/", baseDirLen );
 	return true;
 #elif defined( ANDROID )
 	strncpy(baseDir, getenv("VALVE_GAME_PATH"), baseDirLen);

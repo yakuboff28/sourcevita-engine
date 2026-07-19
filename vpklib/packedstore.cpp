@@ -26,6 +26,10 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+#if defined(PSVITA)
+extern "C" int sceClibPrintf(const char *fmt, ...);
+#endif
+
 
 typedef uint16 PackFileIndex_t;
 #define PACKFILEINDEX_END 0xffff
@@ -1044,8 +1048,12 @@ bool CPackedStoreReadCache::BCanSatisfyFromReadCacheInternal( uint8 *pOutData, C
 		if ( cachedVPKRead.m_pubBuffer == NULL )
 		{
 			cachedVPKRead.m_pubBuffer = (uint8 *)malloc( k_cubCacheBufferSize );
-			if ( cachedVPKRead.m_pubBuffer == NULL )
+			if ( cachedVPKRead.m_pubBuffer == NULL ) {
+#if defined(PSVITA)
+				sceClibPrintf("[VITA] VPK OOM: malloc(%u) failed\n", (unsigned)k_cubCacheBufferSize);
+#endif
 				Error( "Out of memory" );
+			}
 		}
 		ReadCacheLine( fHandle, cachedVPKRead );
 		m_cAddedToCache++;
