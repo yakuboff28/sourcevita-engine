@@ -17,6 +17,8 @@
 
 #ifdef PSVITA
 extern "C" void Vita_EnsureFSConstructed();
+extern "C" void vita_log_write(const char *msg);
+#include <psp2/kernel/clib.h>
 #endif
 
 #ifndef DEDICATED
@@ -108,15 +110,25 @@ CSteamApplication::CSteamApplication( CSteamAppSystemGroup *pAppSystemGroup )
 //-----------------------------------------------------------------------------
 	bool CSteamApplication::Create( )
 {
+#ifdef PSVITA
+	vita_log_write("[VITA] CSteamApplication::Create: entered\n");
+#endif
 	FileSystem_SetErrorMode( FS_ERRORMODE_NONE );
 
 	char pFileSystemDLL[MAX_PATH];
 	if ( FileSystem_GetFileSystemDLLName( pFileSystemDLL, MAX_PATH, m_bSteam ) != FS_OK )
 		return false;
 
+#ifdef PSVITA
+	vita_log_write("[VITA] CSteamApplication::Create: loading cvar module\n");
+#endif
 	// Add in the cvar factory
 	AppModule_t cvarModule = LoadModule( VStdLib_GetICVarFactory() );
 	AddSystem( cvarModule, CVAR_INTERFACE_VERSION );
+
+#ifdef PSVITA
+	vita_log_write("[VITA] CSteamApplication::Create: setting up filesystem\n");
+#endif
 
 #ifdef PSVITA
 	Vita_EnsureFSConstructed();
@@ -135,6 +147,9 @@ CSteamApplication::CSteamApplication( CSteamAppSystemGroup *pAppSystemGroup )
 	}
 #endif
 
+#ifdef PSVITA
+	vita_log_write("[VITA] CSteamApplication::Create: returning true\n");
+#endif
 	return true;
  }
 
@@ -166,8 +181,14 @@ void CSteamApplication::PostShutdown( )
 //-----------------------------------------------------------------------------
 int CSteamApplication::Main( )
 {
+#ifdef PSVITA
+	vita_log_write("[VITA] CSteamApplication::Main: entering\n");
+#endif
 	// Now that Steam is loaded, we can load up main libraries through steam
 	m_pChildAppSystemGroup->Setup( m_pFileSystem, this );
+#ifdef PSVITA
+	vita_log_write("[VITA] CSteamApplication::Main: calling child Run()\n");
+#endif
 	return m_pChildAppSystemGroup->Run( );
 }
 

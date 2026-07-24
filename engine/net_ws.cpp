@@ -3198,10 +3198,14 @@ void NET_SetMutiplayer(bool multiplayer)
 void NET_Init( bool bIsDedicated )
 {
 
+#ifdef PSVITA
+	// Skip queued packet sender thread — hangs on Vita
+#else
 	if ( CommandLine()->FindParm( "-NoQueuedPacketThread" ) )
 		Warning( "Found -NoQueuedPacketThread, so no queued packet thread will be created.\n" );
 	else
 		g_pQueuedPackedSender->Setup();
+#endif
 
 
 	if (CommandLine()->FindParm("-nodns"))
@@ -3299,8 +3303,9 @@ void NET_Init( bool bIsDedicated )
 		ipname.SetValue( ip );  // update the cvar right now, this will get overwritten by "stuffcmds" later
 	}
 
-	const int nProtocol = X360SecureNetwork() ? IPPROTO_VDP : IPPROTO_UDP;
+	const int nProtocol = IPPROTO_UDP;
 
+#ifndef PSVITA
 	// open client socket for masterserver
 	OpenSocketInternal( NS_CLIENT, clientport.GetInt(), PORT_SERVER, "client", nProtocol, true );
 
@@ -3310,6 +3315,7 @@ void NET_Init( bool bIsDedicated )
 		NET_SetDedicated();
 	}
 	else
+#endif
 	{
 		// set SP mode
 		NET_ConfigLoopbackBuffers( true );

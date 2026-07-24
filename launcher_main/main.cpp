@@ -34,9 +34,18 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/io/dirent.h>
 
 extern "C" void vita_log_startup(void);
+extern "C" void vita_log_write(const char *msg);
+
+static const int VITA_MAIN_STACK_SIZE = 1 * 1024 * 1024;
+
+struct VitaThreadArgs {
+	int argc;
+	char **argv;
+};
 
 #endif
 
@@ -53,6 +62,12 @@ typedef int (*LauncherMain_t)( int argc, char **argv );
 
 #ifdef PSVITA
 extern "C" int LauncherMain( int argc, char *argv[] );
+
+static int vita_thread_entry(unsigned int args, void *argp) {
+	VitaThreadArgs *ta = (VitaThreadArgs *)argp;
+	int ret = LauncherMain(ta->argc, ta->argv);
+	return ret;
+}
 #endif
 
 #ifdef WIN32
@@ -234,6 +249,50 @@ static void WaitForDebuggerConnect( int argc, char *argv[], int time )
 {
 #ifdef PSVITA
 	vita_log_startup();
+	vita_log_write("[VITA] main: vita_log_startup done\n");
+
+	VitaThreadArgs ta;
+	ta.argc = argc;
+	ta.argv = argv;
+
+	int thid = sceKernelCreateThread(
+		"HL2VITA01",
+		vita_thread_entry,
+		0x10000100,        /* priority (user, normal) */
+		VITA_MAIN_STACK_SIZE,
+		0,                 /* attr */
+		0,                 /* cpuAffinityMask */
+		NULL               /* option */
+	);
+	if (thid < 0) {
+		char msg[128];
+		sceClibSnprintf(msg, sizeof(msg), "[VITA] main: sceKernelCreateThread FAILED error=0x%08x\n", (unsigned int)thid);
+		vita_log_write(msg);
+		return -1;
+	}
+
+	{
+		char msg[128];
+		sceClibSnprintf(msg, sizeof(msg), "[VITA] main: created thread %d, stack=%d\n", thid, VITA_MAIN_STACK_SIZE);
+		vita_log_write(msg);
+	}
+
+	int ret = sceKernelStartThread(thid, sizeof(ta), &ta);
+	if (ret < 0) {
+		char msg[128];
+		sceClibSnprintf(msg, sizeof(msg), "[VITA] main: sceKernelStartThread FAILED error=0x%08x\n", (unsigned int)ret);
+		vita_log_write(msg);
+		return -1;
+	}
+
+	ret = sceKernelWaitThreadEnd(thid, NULL, NULL);
+	{
+		char msg[128];
+		sceClibSnprintf(msg, sizeof(msg), "[VITA] main: thread exited with %d\n", ret);
+		vita_log_write(msg);
+	}
+	sceKernelExitDeleteThread(ret);
+	return ret;
 #else
 	char ld_path[4196];
 	char *path = "bin/";

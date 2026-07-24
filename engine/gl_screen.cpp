@@ -35,8 +35,17 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+// Sort arena (vita_sbrk.cpp)
+extern "C" void sort_arena_set_active(int active);
+extern "C" void sort_arena_reset(void);
+
 // In other C files.
 extern bool V_CheckGamma( void );
+#ifdef PSVITA
+
+extern "C" void vita_screen_color(float r, float g, float b);
+extern "C" void vita_test_triangle(void);
+#endif
 extern void	V_RenderView( void );
 extern void V_RenderVGuiOnly( void );
 
@@ -213,22 +222,94 @@ inline void SCR_ShowVCRPlaybackAmount()
 //-----------------------------------------------------------------------------
 void SCR_UpdateScreen( void )
 {
-tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s", __FUNCTION__ );
+	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s", __FUNCTION__ );
 
 #ifdef PSVITA
-	printf("[VITA] SCR_UpdateScreen begin\n");
-#endif
+	static int s_nFrame = 0;
+	s_nFrame++;
+
+	if ( !scr_initialized || !con_initialized )
+		return;
+
+	if ( scr_disabled_for_loading )
+		return;
+
+	if ( scr_nextdrawtick != 0 )
+	{
+		if ( host_tickcount < scr_nextdrawtick )
+			return;
+		scr_nextdrawtick = 0;
+	}
+
 	R_StudioCheckReinitLightingCache();
-#ifdef PSVITA
-	printf("[VITA] SCR_UpdateScreen after StudioCheckReinit\n");
+	V_CheckGamma();
+
+	// Phase 2: Full rendering pipeline — V_RenderView + snapshot/swap re-enabled
+	materials->BeginFrame( host_frametime );
+	{
+		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "EngineVGui_Simulate" );
+		EngineVGui()->Simulate();
+	}
+	ClientDLL_FrameStageNotify( FRAME_RENDER_START );
+
+	{
+		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "FrameBegin" );
+		g_EngineRenderer->FrameBegin();
+		toolframework->RenderFrameBegin();
+	}
+
+	cl.UpdateAreaBits_BackwardsCompatible();
+	Shader_BeginRendering();
+
+	// Sort arena: absorb all heap allocs during render frame
+	sort_arena_reset();
+	sort_arena_set_active(1);
+
+	V_RenderView();
+	CL_TakeSnapshotAndSwap();
+
+	sort_arena_set_active(0);
+
+	ClientDLL_FrameStageNotify( FRAME_RENDER_END );
+
+	{
+		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "FrameEnd" );
+		toolframework->RenderFrameEnd();
+		g_EngineRenderer->FrameEnd();
+	}
+
+	{
+		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "modelloader->UpdateDynamicModels" );
+		VPROF( "UpdateDynamicModels" );
+		CMDLCacheCriticalSection critsec( g_pMDLCache );
+		modelloader->UpdateDynamicModels();
+	}
+
+	materials->EndFrame();
+
+	// Draw color overlay AFTER engine swap — this goes to display buffer
+	{
+		float r = 0.0f, g = 0.0f, b = 0.0f;
+		int phase = s_nFrame / 120;
+		int tick = s_nFrame % 120;
+		float t = tick / 120.0f;
+		switch ( phase % 4 )
+		{
+		case 0: r = t; g = t; b = 1.0f; break;
+		case 1: r = 0.0f; g = t; b = 1.0f - t; break;
+		case 2: r = t; g = 1.0f; b = 0.0f; break;
+		case 3: r = 1.0f; g = 1.0f - t; b = t; break;
+		}
+		vita_screen_color( r, g, b );
+	}
+	return;
 #endif
+
+	R_StudioCheckReinitLightingCache();
 	
 	// Always force the Gamma Table to be rebuilt. Otherwise,
 	// we'll load textures with an all white gamma lookup table.
 	V_CheckGamma();
-#ifdef PSVITA
-	printf("[VITA] SCR_UpdateScreen after V_CheckGamma\n");
-#endif
 
 	// This is a HACK to let things settle for a bit on level start
 	// NOTE: If you remove scr_nextdrawtick, remove it from enginetool.cpp too
@@ -255,30 +336,18 @@ tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s", __FUNCTION__ );
 return;				
 	}
 SCR_ShowVCRPlaybackAmount();
-#ifdef PSVITA
-	printf("[VITA] SCR_UpdateScreen after ShowVCR\n");
-#endif
 
 	// Let demo system overwrite view origin/angles during playback
 	if ( demoplayer->IsPlayingBack() )
 	{
 		demoplayer->InterpolateViewpoint();
 	}
-#ifdef PSVITA
-	printf("[VITA] SCR_UpdateScreen before materials->BeginFrame\n");
-#endif
 
 	materials->BeginFrame( host_frametime );
-#ifdef PSVITA
-	printf("[VITA] SCR_UpdateScreen after materials->BeginFrame\n");
-#endif
 	{
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "EngineVGui_Simulate" );
 		EngineVGui()->Simulate();
 	}
-#ifdef PSVITA
-	printf("[VITA] SCR_UpdateScreen after EngineVGui_Simulate\n");
-#endif
 
 	ClientDLL_FrameStageNotify( FRAME_RENDER_START );
 

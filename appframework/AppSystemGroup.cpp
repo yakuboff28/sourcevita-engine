@@ -15,6 +15,7 @@
 
 #ifdef PSVITA
 #include <psp2/kernel/clib.h>
+extern "C" void vita_log_write(const char *msg);
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -305,8 +306,15 @@ CAppSystemGroup *CAppSystemGroup::GetParent()
 //-----------------------------------------------------------------------------
 	bool CAppSystemGroup::ConnectSystems()
 {
+#ifdef PSVITA
+	char _vbuf[128];
+#endif
 	for (int i = 0; i < m_Systems.Count(); ++i )
 	{
+#ifdef PSVITA
+		sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] ConnectSystems: sys %d/%d\n", i, m_Systems.Count());
+		vita_log_write(_vbuf);
+#endif
 		IAppSystem *sys = m_Systems[i];
 		if (!sys->Connect( GetFactory() ))
 		{
@@ -314,6 +322,9 @@ CAppSystemGroup *CAppSystemGroup::GetParent()
 			return false;
 		}
 	}
+#ifdef PSVITA
+	vita_log_write("[VITA] ConnectSystems: all connected\n");
+#endif
 return true;
 }
 
@@ -332,8 +343,15 @@ void CAppSystemGroup::DisconnectSystems()
 //-----------------------------------------------------------------------------
 InitReturnVal_t CAppSystemGroup::InitSystems()
 {
+#ifdef PSVITA
+	char _vbuf[128];
+#endif
 	for (int i = 0; i < m_Systems.Count(); ++i )
 	{
+#ifdef PSVITA
+		sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] InitSystems: sys %d/%d\n", i, m_Systems.Count());
+		vita_log_write(_vbuf);
+#endif
 		InitReturnVal_t nRetVal = m_Systems[i]->Init();
 		if ( nRetVal != INIT_OK )
 		{
@@ -341,6 +359,9 @@ InitReturnVal_t CAppSystemGroup::InitSystems()
 			return nRetVal;
 		}
 	}
+#ifdef PSVITA
+	vita_log_write("[VITA] InitSystems: all initialized\n");
+#endif
 	return INIT_OK;
 }
 
@@ -441,6 +462,9 @@ int CAppSystemGroup::OnStartup()
 
  	m_nErrorStage = NONE;
 
+#ifdef PSVITA
+	vita_log_write("[VITA] AppSystemGroup::OnStartup: calling Create()\n");
+#endif
 	// Call an installed application creation function
 	if ( !Create() )
 	{
@@ -448,6 +472,9 @@ int CAppSystemGroup::OnStartup()
 		return -1;
 	}
 
+#ifdef PSVITA
+	vita_log_write("[VITA] AppSystemGroup::OnStartup: Create done, calling ConnectSystems()\n");
+#endif
 	// Let all systems know about each other
 	if ( !ConnectSystems() )
 	{
@@ -455,6 +482,9 @@ int CAppSystemGroup::OnStartup()
 		return -1;
 	}
 
+#ifdef PSVITA
+	vita_log_write("[VITA] AppSystemGroup::OnStartup: ConnectSystems done, calling PreInit()\n");
+#endif
 	// Allow the application to do some work before init
 	if ( !PreInit() )
 	{
@@ -462,6 +492,9 @@ int CAppSystemGroup::OnStartup()
 		return -1;
 	}
 
+#ifdef PSVITA
+	vita_log_write("[VITA] AppSystemGroup::OnStartup: PreInit done, calling InitSystems()\n");
+#endif
 	// Call Init on all App Systems
 	int nRetVal = InitSystems();
 	if ( nRetVal != INIT_OK )

@@ -20,6 +20,11 @@
 #endif
 #ifdef PSVITA
 #include <psp2/kernel/clib.h>
+extern "C" void vita_log_write(const char *msg);
+extern "C" void vita_onscreen_log(const char *msg);
+extern "C" void vita_screen_color(float r, float g, float b);
+extern "C" void vita_reserve_for_mapload(void);
+extern "C" void vita_release_after_mapload(void);
 #endif
 
 #include "server.h"
@@ -4131,7 +4136,8 @@ bool DLL_LOCAL Host_IsSecureServerAllowed()
 void Host_Init( bool bDedicated )
 {
 #ifdef PSVITA
-	printf("[VITA] Host_Init BEGIN\n");
+	vita_log_write("[VITA] Host_Init BEGIN\n");
+	vita_screen_color(0.5f, 0.0f, 1.0f);
 #endif
 
 	realtime = 0;
@@ -4166,8 +4172,12 @@ void Host_Init( bool bDedicated )
 		startParams.iAffinityTable[1] = XBOX_PROCESSOR_4;
 		ThreadSetAffinity( NULL, 1 );
 	}
+#ifndef PSVITA
 	if ( g_pThreadPool )
 		g_pThreadPool->Start( startParams, "CmpJob" );
+#else
+	vita_log_write("[VITA] Host_Init: skipping g_pThreadPool->Start\n");
+#endif
 
 	// From const.h, the loaded game .dll will give us the correct value which is transmitted to the client
 	host_state.interval_per_tick = DEFAULT_TICK_INTERVAL;
@@ -4175,25 +4185,52 @@ void Host_Init( bool bDedicated )
 	InstallBitBufErrorHandler();
 
 #ifdef PSVITA
-	printf("[VITA] Host_Init -> Memory_Init\n");
+	vita_log_write("[VITA] Host_Init -> Memory_Init\n");
+	vita_screen_color(0.3f, 0.0f, 0.8f);
 #endif
 	TRACEINIT( Memory_Init(), Memory_Shutdown() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init -> Con_Init\n");
+	vita_log_write("[VITA] Host_Init -> Con_Init\n");
 #endif
 TRACEINIT( Con_Init(), Con_Shutdown() );
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> Cbuf_Init\n");
+#endif
 TRACEINIT( Cbuf_Init(), Cbuf_Shutdown() );
-TRACEINIT( Cmd_Init(), Cmd_Shutdown() );	
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> Cmd_Init\n");
+#endif
+TRACEINIT( Cmd_Init(), Cmd_Shutdown() );
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> CVar_Init\n");
+#endif
 TRACEINIT( g_pCVar->Init(), g_pCVar->Shutdown() ); // So we can list cvars with "cvarlst"
 #ifndef SWDS
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> V_Init\n");
+#endif
 	TRACEINIT( V_Init(), V_Shutdown() );
+#endif
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> COM_Init\n");
 #endif
 TRACEINIT( COM_Init(), COM_Shutdown() );
 #ifndef SWDS
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> skipping saverestore->Init\n");
+	vita_screen_color(0.2f, 0.0f, 0.6f);
+#else
 	TRACEINIT( saverestore->Init(), saverestore->Shutdown() );
+#endif
+#endif
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> Filter_Init\n");
 #endif
 TRACEINIT( Filter_Init(), Filter_Shutdown() );
 #ifndef SWDS
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> Key_Init\n");
+#endif
 	TRACEINIT( Key_Init(), Key_Shutdown() );
 #endif
 // Check for special -dev flag
@@ -4216,10 +4253,19 @@ TRACEINIT( Filter_Init(), Filter_Shutdown() );
 	}
 
 #ifdef PSVITA
-	printf("[VITA] Host_Init NET_Init\n");
+	vita_log_write("[VITA] Host_Init NET_Init\n");
 #endif
-	TRACEINIT( NET_Init( bDedicated ), NET_Shutdown() );     
+	TRACEINIT( NET_Init( bDedicated ), NET_Shutdown() );
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init NET_Init done\n");
+#endif
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> GameEventManager.Init\n");
+#endif
 TRACEINIT( g_GameEventManager.Init(), g_GameEventManager.Shutdown() );
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> sv.Init\n");
+#endif
 TRACEINIT( sv.Init( bDedicated ), sv.Shutdown() );
 #if defined( REPLAY_ENABLED )
 	if ( Replay_IsSupportedModAndPlatform() )
@@ -4231,35 +4277,43 @@ TRACEINIT( sv.Init( bDedicated ), sv.Shutdown() );
 	if ( !CommandLine()->FindParm( "-nogamedll" ) )
 	{
 #ifdef PSVITA
-		printf("[VITA] Host_Init SV_InitGameDLL\n");
+		vita_log_write("[VITA] Host_Init SV_InitGameDLL\n");
 #endif
 		SV_InitGameDLL();
 	}
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> g_Log.Init\n");
+#endif
 TRACEINIT( g_Log.Init(), g_Log.Shutdown() );
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_Init -> HLTV_Init\n");
+#endif
 TRACEINIT( HLTV_Init(), HLTV_Shutdown() );
 ConDMsg( "Heap: %5.2f Mb\n", host_parms.memsize/(1024.0f*1024.0f) );
 #if !defined( SWDS )
 	if ( !bDedicated )
 	{
 #ifdef PSVITA
-	printf("[VITA] Host_Init CL_Init\n");
+	vita_log_write("[VITA] Host_Init CL_Init\n");
+	vita_screen_color(0.0f, 0.8f, 0.5f);
 #endif
 TRACEINIT( CL_Init(), CL_Shutdown() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init InitMaterialSystem\n");
+	vita_log_write("[VITA] Host_Init InitMaterialSystem\n");
+	vita_screen_color(0.0f, 1.0f, 0.3f);
 #endif
 // NOTE: This depends on the mod search path being set up
 		TRACEINIT( InitMaterialSystem(), ShutdownMaterialSystem() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init modelloader->Init\n");
+	vita_log_write("[VITA] Host_Init modelloader->Init\n");
 #endif
 TRACEINIT( modelloader->Init(), modelloader->Shutdown() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init StaticPropMgr\n");
+	vita_log_write("[VITA] Host_Init StaticPropMgr\n");
 #endif
 TRACEINIT( StaticPropMgr()->Init(), StaticPropMgr()->Shutdown() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init InitStudioRender\n");
+	vita_log_write("[VITA] Host_Init InitStudioRender\n");
 #endif
 TRACEINIT( InitStudioRender(), ShutdownStudioRender() );
 //startup vgui
@@ -4267,23 +4321,24 @@ TRACEINIT( InitStudioRender(), ShutdownStudioRender() );
 		TRACEINIT( EngineVGui()->Init(), EngineVGui()->Shutdown() );
 #endif
 #ifdef PSVITA
-	printf("[VITA] Host_Init TextMessageInit\n");
+	vita_log_write("[VITA] Host_Init TextMessageInit\n");
 #endif
 TRACEINIT( TextMessageInit(), TextMessageShutdown() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init ClientDLL_Init\n");
+	vita_log_write("[VITA] Host_Init ClientDLL_Init\n");
 #endif
 TRACEINIT( ClientDLL_Init(), ClientDLL_Shutdown() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init SCR_Init\n");
+	vita_log_write("[VITA] Host_Init SCR_Init\n");
 #endif
 TRACEINIT( SCR_Init(), SCR_Shutdown() );
 #ifdef PSVITA
-	printf("[VITA] Host_Init R_Init\n");
+	vita_log_write("[VITA] Host_Init R_Init\n");
+	vita_screen_color(1.0f, 0.5f, 0.0f);
 #endif
 TRACEINIT( R_Init(), R_Shutdown() ); 
 #ifdef PSVITA
-	printf("[VITA] Host_Init Decal_Init\n");
+	vita_log_write("[VITA] Host_Init Decal_Init\n");
 #endif
 TRACEINIT( Decal_Init(), Decal_Shutdown() );
 // hookup interfaces
@@ -4308,13 +4363,14 @@ TRACEINIT( Decal_Init(), Decal_Shutdown() );
 	}
 
 #ifdef PSVITA
-	printf("[VITA] Host_Init Host_ReadConfiguration\n");
+	vita_log_write("[VITA] Host_Init Host_ReadConfiguration\n");
 #endif
 #if !defined( SWDS )
 	Host_ReadConfiguration();
 #endif
 #ifdef PSVITA
-	printf("[VITA] Host_Init Host_ReadConfiguration DONE\n");
+	vita_log_write("[VITA] Host_Init Host_ReadConfiguration DONE\n");
+	vita_screen_color(1.0f, 0.0f, 0.5f);
 #endif
 #ifndef PSVITA
 	TRACEINIT( S_Init(), S_Shutdown() );
@@ -4377,8 +4433,12 @@ host_checkheap = CommandLine()->FindParm( "-heapcheck" ) ? true : false;
 	HostState_Init();
 #ifdef PSVITA
 	// Force-load a map for Vita testing
+	vita_screen_color(0.8f, 0.4f, 0.0f);
+	vita_reserve_for_mapload();
 	HostState_NewGame( "d1_trainstation_01", false, false );
-	printf("[VITA] HostState_NewGame(d1_trainstation_01) called\n");
+	vita_log_write("[VITA] HostState_NewGame(d1_trainstation_01) called\n");
+	vita_release_after_mapload();
+	vita_screen_color(0.0f, 1.0f, 0.0f);
 #endif
 	// check for reslist generation
 	if ( CommandLine()->FindParm( "-makereslists" ) )
@@ -4419,7 +4479,8 @@ CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	pRenderContext->SetNonInteractivePacifierTexture( NULL, 0, 0, 0 );
 
 #ifdef PSVITA
-	printf("[VITA] Host_Init END -> now entering MainLoop\n");
+	vita_log_write("[VITA] Host_Init END -> now entering MainLoop\n");
+	vita_screen_color(0.0f, 1.0f, 0.0f);
 #endif
 }
 
@@ -4719,7 +4780,8 @@ SERVER TRANSITIONS
 bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const char *pszOldMap, const char *pszLandmark, bool bOldSave )
 {
 #ifdef PSVITA
-	sceClibPrintf("[VITA] Host_NewGame(%s) entered\n", mapName ? mapName : "NULL");
+	{ char _b[192]; sceClibSnprintf(_b, sizeof(_b), "[VITA] Host_NewGame(%s) entered\n", mapName ? mapName : "NULL"); sceClibPrintf("%s", _b); vita_log_write(_b); }
+	vita_onscreen_log("Loading map...");
 #endif
 	VPROF( "Host_NewGame" );
 	COM_TimestampedLog( "Host_NewGame" );
@@ -4728,11 +4790,14 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	Q_strncpy( previousMapName, host_map.GetString(), sizeof( previousMapName ) );
 
 #ifndef SWDS
+#ifndef PSVITA
 	SCR_BeginLoadingPlaque();
+#endif
 #endif
 
 #ifdef PSVITA
 	sceClibPrintf("[VITA] Host_NewGame: LoadingPlaque done, mapName='%s'\n", mapName ? mapName : "NULL");
+	vita_log_write("[VITA] Host_NewGame: after LoadingPlaque\n");
 #endif
 
 	// The qualified name of the map, excluding path/extension
@@ -4742,9 +4807,17 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	Q_strncpy( szMapName, mapName, sizeof( szMapName ) );
 	Host_DefaultMapFileName( szMapName, szMapFile, sizeof( szMapFile ) );
 
+#ifdef PSVITA
+	{ char _b[192]; sceClibSnprintf(_b, sizeof(_b), "[VITA] Host_NewGame: szMapFile='%s'\n", szMapFile); vita_log_write(_b); }
+#endif
+
 	// Steam may not have been started yet, ensure it is available to the game DLL before we ask it to prepare level
 	// resources
 	SV_InitGameServerSteam();
+
+#ifdef PSVITA
+	vita_log_write("[VITA] Host_NewGame: SV_InitGameServerSteam done\n");
+#endif
 
 	// Ask serverDLL to prepare this load
 	if ( g_iServerGameDLLVersion >= 10 )
@@ -4753,12 +4826,12 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	}
 
 #ifdef PSVITA
-	sceClibPrintf("[VITA] Host_NewGame: calling Map_IsValid(%s)\n", szMapFile);
+	vita_log_write("[VITA] Host_NewGame: PrepareLevelResources done\n");
 #endif
 	if ( !modelloader->Map_IsValid( szMapFile ) )
 	{
 #ifdef PSVITA
-		sceClibPrintf("[VITA] Host_NewGame: Map_IsValid FAILED\n");
+		vita_log_write("[VITA] Host_NewGame: Map_IsValid FAILED\n");
 #endif
 #ifndef SWDS
 		SCR_EndLoadingPlaque();
@@ -4794,11 +4867,9 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	NET_SetMutiplayer( sv.IsMultiplayer() );
 
 #ifdef PSVITA
-	sceClibPrintf("[VITA] Host_NewGame: NET_ListenSocket(%d)\n", sv.m_Socket);
-#endif
+	{ char _b[128]; sceClibSnprintf(_b, sizeof(_b), "[VITA] Host_NewGame: NET_ListenSocket(%d) skipped\n", sv.m_Socket); vita_log_write(_b); }
+#else
 	NET_ListenSocket( sv.m_Socket, true );	// activated server TCP socket
-#ifdef PSVITA
-	sceClibPrintf("[VITA] Host_NewGame: NET_ListenSocket done\n");
 #endif
 
 	// let's not have any servers with no name
@@ -4808,17 +4879,17 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	}
 
 #ifdef PSVITA
-	sceClibPrintf("[VITA] Calling sv.SpawnServer\n");
+	vita_log_write("[VITA] Calling sv.SpawnServer\n");
 #endif
 	if ( !sv.SpawnServer ( szMapName, szMapFile, NULL ) )
 	{
 #ifdef PSVITA
-		sceClibPrintf("[VITA] sv.SpawnServer FAILED\n");
+		vita_log_write("[VITA] sv.SpawnServer FAILED\n");
 #endif
 		return false;
 	}
 #ifdef PSVITA
-	sceClibPrintf("[VITA] sv.SpawnServer returned OK\n");
+	vita_log_write("[VITA] sv.SpawnServer returned OK\n");
 #endif
 
 	sv.m_bIsLevelMainMenuBackground = bBackgroundLevel;
@@ -4829,7 +4900,7 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	g_ServerGlobalVariables.curtime = sv.GetTime();
 
 #ifdef PSVITA
-	sceClibPrintf("[VITA] SpawnServer succeeded, calling LevelInit\n");
+	vita_log_write("[VITA] SpawnServer succeeded, calling LevelInit\n");
 #endif
 	COM_TimestampedLog( "serverGameDLL->LevelInit" );
 
@@ -4840,11 +4911,11 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 #endif
 
 #ifdef PSVITA
-	sceClibPrintf("[VITA] calling g_pServerPluginHandler->LevelInit\n");
+	vita_log_write("[VITA] calling g_pServerPluginHandler->LevelInit\n");
 #endif
 	g_pServerPluginHandler->LevelInit( szMapName, CM_EntityString(), pszOldMap, pszLandmark, loadGame && !bOldSave, bBackgroundLevel );
 #ifdef PSVITA
-	sceClibPrintf("[VITA] g_pServerPluginHandler->LevelInit returned\n");
+	vita_log_write("[VITA] g_pServerPluginHandler->LevelInit returned\n");
 #endif
 
 	if ( loadGame && !bOldSave )
@@ -4855,17 +4926,17 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	}
 
 #ifdef PSVITA
-	sceClibPrintf("[VITA] Host_NewGame: calling SV_ActivateServer\n");
+	vita_log_write("[VITA] Host_NewGame: calling SV_ActivateServer\n");
 #endif
 	if( !SV_ActivateServer() )
 	{
 #ifdef PSVITA
-		sceClibPrintf("[VITA] SV_ActivateServer FAILED\n");
+		vita_log_write("[VITA] SV_ActivateServer FAILED\n");
 #endif
 		return false;
 	}
 #ifdef PSVITA
-	sceClibPrintf("[VITA] SV_ActivateServer returned OK\n");
+	vita_log_write("[VITA] SV_ActivateServer returned OK\n");
 #endif
 
 	// Connect the local client when a "map" command is issued.
@@ -4900,7 +4971,8 @@ bool Host_NewGame( char *mapName, bool loadGame, bool bBackgroundLevel, const ch
 	}
 	DownloadListGenerator().OnLevelLoadEnd();
 #ifdef PSVITA
-	sceClibPrintf("[VITA] Host_NewGame completed successfully\n");
+	{ char _b[128]; sceClibSnprintf(_b, sizeof(_b), "[VITA] Host_NewGame completed successfully\n"); sceClibPrintf("%s", _b); vita_log_write(_b); }
+	vita_onscreen_log("Map loaded!");
 #endif
 	return true;
 }

@@ -88,6 +88,23 @@ def build(bld):
 			'-Wl,--wrap=pthread_mutex_lock',
 			'-Wl,--wrap=pthread_mutex_trylock',
 			'-Wl,--wrap=pthread_mutex_unlock',
+			'-Wl,--wrap=pthread_create',
+			'-Wl,--wrap=pthread_join',
+			'-Wl,--wrap=pthread_cond_init',
+			'-Wl,--wrap=pthread_cond_destroy',
+			'-Wl,--wrap=pthread_cond_wait',
+			'-Wl,--wrap=pthread_cond_signal',
+			'-Wl,--wrap=pthread_cond_broadcast',
+			'-Wl,--wrap=pthread_cond_timedwait',
+			'-Wl,--wrap=pthread_rwlock_rdlock',
+			'-Wl,--wrap=pthread_rwlock_wrlock',
+			'-Wl,--wrap=pthread_rwlock_unlock',
+			'-Wl,--wrap=pthread_rwlock_init',
+			'-Wl,--wrap=pthread_rwlock_destroy',
+			'-Wl,--wrap=pthread_attr_init',
+			'-Wl,--wrap=pthread_attr_destroy',
+			'-Wl,--wrap=pthread_attr_setstacksize',
+			'-Wl,--wrap=pthread_setname_np',
 			'-Wl,--wrap=SDL_GL_MakeCurrent',
 			'-Wl,--wrap=SDL_GL_CreateContext',
 			'-Wl,--wrap=SDL_GL_DeleteContext',
@@ -109,6 +126,8 @@ def build(bld):
 			'-lbz2',
 			'-lvitashark',
 			'-lSceShaccCgExt',
+			'-lSceCommonDialog_stub',
+			'-lSceKernelThreadMgr_stub',
 		]
 
 	install_path = bld.env.BINDIR
@@ -188,7 +207,7 @@ def build(bld):
 			ctx.cmd_and_log([sys.executable, os.path.join(src_dir, '..', 'tools', 'fix_velf_align.py'), velf_path], quiet=3)
 
 			# Step 4: Generate base SFO using official tool
-			ctx.cmd_and_log([mksfoex, '-s', 'TITLE_ID=HL2VITA01', '-d', 'ATTRIBUTE2=12', 'HL2', sfo_path], quiet=3)
+			ctx.cmd_and_log([mksfoex, '-s', 'TITLE_ID=HL2VITA01', '-d', 'ATTRIBUTE2=12', '-d', 'STACK_SIZE=4194304', 'HL2', sfo_path], quiet=3)
 
 			# Patch TITLE and TITLE_ID in the SFO
 			with open(sfo_path, 'r+b') as f:
@@ -224,15 +243,20 @@ def build(bld):
 							f.seek(base + 4)
 							f.write(struct.pack('<I', len(new_val)))
 
-				if name == 'EBOOT_APP_MEMSIZE':
-					d_off = struct.unpack('<I', data[base+12:base+16])[0]
-					f.seek(data_ofs + d_off)
-					f.write(struct.pack('<I', 0x10000000))  # 256 MB
+					if name == 'EBOOT_APP_MEMSIZE':
+						d_off = struct.unpack('<I', data[base+12:base+16])[0]
+						f.seek(data_ofs + d_off)
+						f.write(struct.pack('<I', 0x10000000))  # 256 MB
 
-				if name == 'EBOOT_PHY_MEMSIZE':
-					d_off = struct.unpack('<I', data[base+12:base+16])[0]
-					f.seek(data_ofs + d_off)
-					f.write(struct.pack('<I', 0x10000000))  # 256 MB
+					if name == 'EBOOT_PHY_MEMSIZE':
+						d_off = struct.unpack('<I', data[base+12:base+16])[0]
+						f.seek(data_ofs + d_off)
+						f.write(struct.pack('<I', 0x10000000))  # 256 MB
+
+					if name == 'STACK_SIZE':
+						d_off = struct.unpack('<I', data[base+12:base+16])[0]
+						f.seek(data_ofs + d_off)
+						f.write(struct.pack('<I', 0x400000))  # 4 MB
 
 			# Step 4: Create eboot.bin from SELF (compressed, no ASLR)
 			ctx.cmd_and_log([fself, '-c', '-na', velf_path, eboot_path], quiet=3)

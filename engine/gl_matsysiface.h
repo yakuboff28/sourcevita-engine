@@ -135,9 +135,9 @@ public:
 	void EnsureMaxSortIDs( int newMaxSortIDs );
 private:
 	void InitGroup( surfacesortgroup_t *pGrup );
-	bool IsGroupUsed( int groupIndex ) const { return (m_groupUsed[ (groupIndex>>3) ] & (1<<(groupIndex&7))) != 0; }
-	inline void MarkGroupUsed( int groupIndex ) { m_groupUsed[groupIndex>>3] |= (1<<(groupIndex&7)); }
-	inline void MarkGroupNotUsed( int groupIndex ) { m_groupUsed[groupIndex>>3] &= ~(1<<(groupIndex&7)); }
+	bool IsGroupUsed( int groupIndex ) const { if ( groupIndex>>3 >= m_groupUsed.Count() ) return false; return (m_groupUsed[ (groupIndex>>3) ] & (1<<(groupIndex&7))) != 0; }
+	inline void MarkGroupUsed( int groupIndex ) { if ( groupIndex>>3 >= m_groupUsed.Count() ) return; m_groupUsed[groupIndex>>3] |= (1<<(groupIndex&7)); }
+	inline void MarkGroupNotUsed( int groupIndex ) { if ( groupIndex>>3 >= m_groupUsed.Count() ) return; m_groupUsed[groupIndex>>3] &= ~(1<<(groupIndex&7)); }
 
 	CUtlVector<materiallist_t>			m_list;
 	CUtlVector<surfacesortgroup_t>		m_groups;		// one per sortID per MAT_SORT_GROUP, sparse

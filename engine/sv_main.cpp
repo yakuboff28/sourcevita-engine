@@ -1967,12 +1967,14 @@ SERVER SPAWNING
 
 void SV_WriteVoiceCodec(bf_write &pBuf)
 {
+#ifndef PSVITA
 	// Only send in multiplayer. Otherwise, we don't want voice.
 
 	const char *pCodec = sv.IsMultiplayer() ? sv_voicecodec.GetString() : NULL;
 	int nSampleRate = pCodec ? Voice_GetDefaultSampleRate( pCodec ) : 0;
 	SVC_VoiceInit voiceinit( pCodec, nSampleRate );
 	voiceinit.WriteToBuffer( pBuf );
+#endif
 }
 
 // Gets voice data from a client and forwards it to anyone who can hear this client.

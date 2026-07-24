@@ -36,6 +36,12 @@
 
 
 extern ConVar developer;
+
+#if defined(PSVITA)
+extern "C" void vita_log_write(const char *msg);
+extern "C" int sceClibSnprintf(char *s, size_t n, const char *fmt, ...);
+extern "C" int vita_in_heap(void *p);
+#endif
 #ifdef _WIN32
 #include <crtdbg.h>
 #endif
@@ -772,6 +778,11 @@ void CMSurfaceSortList::Init( int maxSortIDs, int minMaterialLists )
 
 void CMSurfaceSortList::InitGroup( surfacesortgroup_t *pGroup )
 {
+#if defined(PSVITA)
+	if ((uintptr_t)pGroup < 0x10000) {
+		return;
+	}
+#endif
 	pGroup->listHead = -1;
 	pGroup->listTail = -1;
 	pGroup->vertexCount = 0;
@@ -802,9 +813,36 @@ void CMSurfaceSortList::EnsureMaxSortIDs( int newMaxSortIDs )
 		newMaxSortIDs -= (newMaxSortIDs&255);
 		int groupMax = newMaxSortIDs * MAX_MAT_SORT_GROUPS;
 		int groupBytes = (groupMax+7)>>3;
+#if defined(PSVITA)
+		static int s_alloc_fail_count = 0;
+		if ( s_alloc_fail_count >= 3 )
+		{
+			static bool s_once = false;
+			if ( !s_once ) { vita_log_write("[VITA] EMaxSort: DISABLED after 3 failures\n"); s_once = true; }
+			return;
+		}
+		static int s_expand_count = 0;
+		if ( s_expand_count < 3 ) { char _eb[192]; sceClibSnprintf(_eb, sizeof(_eb),
+			"[VITA] EMaxSort: newMS=%d groupMax=%d grpBytes=%d fail#=%d\n",
+			newMaxSortIDs, groupMax, groupBytes, s_alloc_fail_count);
+			vita_log_write(_eb); s_expand_count++; }
+#endif
 		// resize the arrays
 		m_groups.EnsureCount(groupMax);
 		m_groupUsed.EnsureCount(groupBytes);
+		if ( !m_groups.Base() || !m_groupUsed.Base() )
+		{
+#if defined(PSVITA)
+			s_alloc_fail_count++;
+			{ char _eb[256]; sceClibSnprintf(_eb, sizeof(_eb),
+				"[VITA] EMaxSort: ALLOC FAILED #%d, removing & returning\n", s_alloc_fail_count);
+				vita_log_write(_eb); }
+#endif
+			// Reset counts so next call retries
+			m_groups.RemoveAll();
+			m_groupUsed.RemoveAll();
+			return;
+		}
 		// now loop through the list backwards and move the old data over
 		for ( int i = MAX_MAT_SORT_GROUPS; --i >= 0; )
 		{
@@ -847,7 +885,17 @@ void CMSurfaceSortList::AddSurfaceToTail( msurface2_t *pSurface, int sortGroup, 
 {
 	Assert(sortGroup<MAX_MAT_SORT_GROUPS);
 	int index = groupOffset[sortGroup] + sortID;
+	if ( !m_groups.Base() || index >= m_groups.Count() ) return;
 	surfacesortgroup_t *pGroup = &m_groups[index];
+#if defined(PSVITA)
+	if ( !vita_in_heap(pGroup) ) {
+		char _eb[192]; sceClibSnprintf(_eb, sizeof(_eb),
+			"[VITA] AddSurfaceToTail: BAD pGroup=%p idx=%d base=%p cnt=%d\n",
+			pGroup, index, m_groups.Base(), m_groups.Count());
+			vita_log_write(_eb);
+		return;
+	}
+#endif
 	if ( !IsGroupUsed(index) )
 	{
 		MarkGroupUsed(index);

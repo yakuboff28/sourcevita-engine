@@ -39,6 +39,11 @@
 
 #include "glmgr_flush.inl"
 
+#ifdef PSVITA
+#include <psp2/kernel/clib.h>
+extern "C" void vita_log_write(const char *msg);
+#endif
+
 #ifdef OSX
 #include <OpenGL/OpenGL.h>
 #include "intelglmallocworkaround.h"
@@ -2473,7 +2478,7 @@ static uint gPersistentBufferSize[kGLMNumBufferTypes] =
 
 GLMContext::GLMContext( IDirect3DDevice9 *pDevice, GLMDisplayParams *params )
 {
-	printf( "[VITA_TRACE] GLMContext constructor enter\n" );
+	vita_log_write("[VITA] GLMContext constructor enter\n");
 	m_nNumDirtySamplers = 0;
 
 	if( gGL->m_nDriverProvider == cGLDriverProviderARM )
@@ -2565,11 +2570,13 @@ GLMContext::GLMContext( IDirect3DDevice9 *pDevice, GLMDisplayParams *params )
 	uint selBytes = selWords * sizeof( uint ); selBytes;
 
 #if defined( USE_SDL )
-	printf( "[VITA_TRACE] GLMContext: calling GetGLContextForWindow...\n" );
+	vita_log_write("[VITA] GLMContext: calling GetGLContextForWindow\n");
 	m_ctx = (SDL_GLContext)GetGLContextForWindow( params ? (void*)params->m_focusWindow : NULL );
-	printf( "[VITA_TRACE] GLMContext: got m_ctx=%p, calling MakeCurrent\n", (void*)m_ctx );
+	char _gcbuf[128];
+	sceClibSnprintf(_gcbuf, sizeof(_gcbuf), "[VITA] GLMContext: got m_ctx=%p, calling MakeCurrent\n", (void*)m_ctx);
+	vita_log_write(_gcbuf);
 	MakeCurrent( true );
-	printf( "[VITA_TRACE] GLMContext: after MakeCurrent\n" );
+	vita_log_write("[VITA] GLMContext: after MakeCurrent\n");
 #else
 #error
 #endif

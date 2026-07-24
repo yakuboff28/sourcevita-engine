@@ -558,6 +558,9 @@ CShadowMgr::CShadowMgr()
 //-----------------------------------------------------------------------------
 void CShadowMgr::LevelInit( int nSurfCount )
 {
+#ifdef PSVITA
+	return;
+#endif
 	if ( m_bInitialized )
 		return;
 	m_bInitialized = true;
@@ -1927,6 +1930,9 @@ void CShadowMgr::RemoveAllShadowsFromBrushModel( model_t* pModel )
 //-----------------------------------------------------------------------------
 void CShadowMgr::AddShadowsOnSurfaceToRenderList( ShadowDecalHandle_t decalHandle )
 {
+#ifdef PSVITA
+	return;
+#endif
 	// Don't compute the surface cache if shadows are off..
 	if (!r_shadows.GetInt() )
 		return;
@@ -1960,6 +1966,11 @@ void CShadowMgr::ClearShadowRenderList()
 {
 	COMPILE_TIME_ASSERT( sizeof(ShadowDecalHandle_t) == 2 );
 
+#ifdef PSVITA
+	m_DecalsToRender = 0;
+	return;
+#endif
+
 	// Clear out the render list
 	if (m_RenderQueue.Count() > 0)
 	{
@@ -1972,6 +1983,9 @@ void CShadowMgr::ClearShadowRenderList()
 
 void CShadowMgr::RenderShadows( const VMatrix* pModelToWorld )
 {
+#ifdef PSVITA
+	return;
+#endif
 	VPROF_BUDGET( "CShadowMgr::RenderShadows", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 	// Iterate through all sort ids and render for regular shadows, which get their materials from the shadow material.
 	CMatRenderContextPtr pRenderContext( materials );
@@ -1987,6 +2001,9 @@ void CShadowMgr::RenderShadows( const VMatrix* pModelToWorld )
 
 void CShadowMgr::RenderProjectedTextures( const VMatrix* pModelToWorld )
 {
+#ifdef PSVITA
+	return;
+#endif
 	VPROF_BUDGET( "CShadowMgr::RenderProjectedTextures", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 
 	RenderFlashlights( true, pModelToWorld );

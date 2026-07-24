@@ -1336,6 +1336,8 @@ void CacheAndUnloadLightmapData()
 //sorts the surfaces in place
 static void SortSurfacesByLightmapID( SurfaceHandle_t *pToSort, int iSurfaceCount )
 {
+	if ( !materialSortInfoArray )
+		return;
 	SurfaceHandle_t *pSortTemp = (SurfaceHandle_t *)stackalloc( sizeof( SurfaceHandle_t ) * iSurfaceCount );
 	
 	//radix sort

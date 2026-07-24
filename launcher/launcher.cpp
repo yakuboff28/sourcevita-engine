@@ -23,6 +23,7 @@
 #ifdef PSVITA
 #include <psp2/kernel/clib.h>
 #include <stdlib.h>
+extern "C" void vita_log_write(const char *msg);
 #endif
 #include "appframework/ilaunchermgr.h"
 #include <stdio.h>
@@ -685,6 +686,9 @@ void ReportDirtyDiskNoMaterialSystem()
 //-----------------------------------------------------------------------------
 bool CSourceAppSystemGroup::Create()
 {
+#ifdef PSVITA
+	vita_log_write("[VITA] CSourceAppSystemGroup::Create: entered\n");
+#endif
 IFileSystem *pFileSystem = (IFileSystem*)FindSystem( FILESYSTEM_INTERFACE_VERSION );
 #ifdef PSVITA
 	if ( pFileSystem )
@@ -811,16 +815,25 @@ AppSystemInfo_t appSystems[] =
 	{
 		pDLLName = "shaderapiempty" DLL_EXT_STRING;
 	}
+#ifdef PSVITA
+	pDLLName = "shaderapiempty" DLL_EXT_STRING;
+#endif
 
 	pMaterialSystem->SetShaderAPI( pDLLName );
 
 	double elapsed = Plat_FloatTime() - st;
 	COM_TimestampedLog( "LoadAppSystems:  Took %.4f secs to load libraries and get factories.", (float)elapsed );
+#ifdef PSVITA
+	vita_log_write("[VITA] CSourceAppSystemGroup::Create: returning true\n");
+#endif
 return true;
 }
 
 bool CSourceAppSystemGroup::PreInit()
 {
+#ifdef PSVITA
+	vita_log_write("[VITA] CSourceAppSystemGroup::PreInit: entered\n");
+#endif
 #ifndef PSVITA
 	if ( !CommandLine()->FindParm( "-nolog" ) )
 		DebugLogger()->Init("engine.log");
@@ -920,12 +933,21 @@ info.m_pInitialMod = DetermineDefaultMod();
 
 	g_pEngineAPI->SetStartupInfo( info );
 
+#ifdef PSVITA
+	vita_log_write("[VITA] CSourceAppSystemGroup::PreInit: returning true\n");
+#endif
 	return true;
 }
 
 	int CSourceAppSystemGroup::Main()
 {
+#ifdef PSVITA
+	vita_log_write("[VITA] CSourceAppSystemGroup::Main: calling g_pEngineAPI->Run()\n");
+#endif
 int vita_run_ret = g_pEngineAPI->Run();
+#ifdef PSVITA
+	vita_log_write("[VITA] CSourceAppSystemGroup::Main: g_pEngineAPI->Run() returned\n");
+#endif
 return vita_run_ret;
 }
 
@@ -1572,12 +1594,18 @@ _chdir( GetBaseDirectory() );
 g_LeakDump.m_bCheckLeaks = CommandLine()->CheckParm( "-leakcheck" ) ? true : false;
 
 #ifdef PSVITA
+	vita_log_write("[VITA] LauncherMain: before malloc\n");
 	void *m256 = malloc(256);
+	vita_log_write("[VITA] LauncherMain: malloc done, appending +map\n");
 	CommandLine()->AppendParm( "+map", "d1_trainstation_01" );
-	// Try game loop with bump allocator
+	CommandLine()->AppendParm( "-noasync", NULL );
+	vita_log_write("[VITA] LauncherMain: creating CSourceAppSystemGroup\n");
 	CSourceAppSystemGroup sourceSystems;
+	vita_log_write("[VITA] LauncherMain: creating CSteamApplication\n");
 	CSteamApplication steamApplication( &sourceSystems );
+	vita_log_write("[VITA] LauncherMain: calling steamApplication.Run()\n");
 	int nRetval = steamApplication.Run();
+	vita_log_write("[VITA] LauncherMain: steamApplication.Run() returned\n");
 	_Exit(0);
 #endif
 

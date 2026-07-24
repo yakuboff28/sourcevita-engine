@@ -416,7 +416,12 @@ InitReturnVal_t CBaseFileSystem::Init()
 		fprintf( m_pLogFile, "@echo on\n" );
 	}
 
+#ifdef PSVITA
+	// No async I/O on Vita - pthread_create is disabled, thread pool would hang
+	Msg( "Async I/O disabled on PSVITA\n" );
+#else
 	InitAsync();
+#endif
 
 	if ( IsX360() && m_DVDMode == DVDMODE_DEV )
 	{

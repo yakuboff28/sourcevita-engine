@@ -761,6 +761,8 @@ int __cdecl LightmapPageCompareFunc( const void *pElem0, const void *pElem1 )
 {
 	const LightmapUpdateInfo_t *pSurf0 = (const LightmapUpdateInfo_t *)pElem0;
 	const LightmapUpdateInfo_t *pSurf1 = (const LightmapUpdateInfo_t *)pElem1;
+	if ( !materialSortInfoArray )
+		return 0;
 	int page0 = materialSortInfoArray[MSurf_MaterialSortID( (pSurf0->m_SurfHandle) )].lightmapPageID;
 	int page1 = materialSortInfoArray[MSurf_MaterialSortID( (pSurf1->m_SurfHandle) )].lightmapPageID;
 	return page0 - page1;

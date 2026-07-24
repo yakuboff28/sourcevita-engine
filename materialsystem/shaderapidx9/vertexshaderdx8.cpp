@@ -37,6 +37,10 @@ typedef int SOCKET;
 #include "recording.h"
 #include "tier0/vprof.h"
 #include "materialsystem/imaterialsystem.h"
+#if defined(PSVITA)
+extern "C" void vita_log_write(const char *msg);
+#include <psp2/kernel/clib.h>
+#endif
 #include "materialsystem/imaterialsystemhardwareconfig.h"
 #include "KeyValues.h"
 #include "shaderapidx8.h"
@@ -2063,6 +2067,10 @@ FileHandle_t CShaderManager::OpenFileAndLoadHeader( const char *pFileName, Shade
 	FileHandle_t fp = g_pFullFileSystem->Open( pFileName, "rb", "GAME" );
 	if ( fp == FILESYSTEM_INVALID_HANDLE )
 	{
+#if defined(PSVITA)
+		static int nVitaOpenFail = 0;
+		if (nVitaOpenFail < 3) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] OpenFile FAIL: %s", pFileName); vita_log_write(_vbuf); nVitaOpenFail++; }
+#endif
 		return FILESYSTEM_INVALID_HANDLE;
 	}
 
@@ -2519,6 +2527,11 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 {
 	const char *pName = m_ShaderSymbolTable.String( lookup.m_Name );
 
+#if defined(PSVITA)
+	static int nVitaLACS = 0;
+	if (nVitaLACS < 10) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] ShMgr::LoadAndCreateShaders #%d name=%s isVS=%d", nVitaLACS, pName ? pName : "null", bVertexShader); vita_log_write(_vbuf); nVitaLACS++; }
+#endif
+
 	// find it in the cache
 	// a cache hit prevents costly i/o for static components, i.e. header, ref combo, etc.
 	ShaderFileCache_t fileCacheLookup;
@@ -2559,6 +2572,10 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 		hFile = OpenFileAndLoadHeader( filename, pHeader );
 		if ( hFile == FILESYSTEM_INVALID_HANDLE )
 		{
+#if defined(PSVITA)
+			static int nVitaShFail0 = 0;
+			if (nVitaShFail0 < 5) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] ShMgr vsh/psh NOT FOUND: %s", filename); vita_log_write(_vbuf); nVitaShFail0++; }
+#endif
 #ifdef DYNAMIC_SHADER_COMPILE
 			// Dynamically compile if it's HLSL.
 			if ( LoadAndCreateShaders_Dynamic( lookup, bVertexShader ) )
@@ -2575,6 +2592,10 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 			hFile = OpenFileAndLoadHeader( filename, pHeader );
 			if ( hFile == FILESYSTEM_INVALID_HANDLE )
 			{
+#if defined(PSVITA)
+				static int nVitaShFail1 = 0;
+				if (nVitaShFail1 < 5) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] ShMgr shader NOT FOUND: %s", filename); vita_log_write(_vbuf); nVitaShFail1++; }
+#endif
 				lookup.m_Flags |= SHADER_FAILED_LOAD;
 				Warning( "Couldn't load %s shader %s\n", bVertexShader ? "vertex" : "pixel", pName );
 				return false;
@@ -2979,14 +3000,36 @@ void	CShaderManager::SaveShaderCache( char *cacheName )
 bool	CShaderManager::LoadShaderCache( char *cacheName )
 {
 #ifdef DX_TO_GL_ABSTRACTION
+#if defined(PSVITA)
+	{
+		char _vbuf[256];
+		sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] LoadShaderCache: trying '%s'", cacheName);
+		vita_log_write(_vbuf);
+	}
+#endif
 	KeyValues *pProgramCache = new KeyValues( "" );
 	bool found = pProgramCache->LoadFromFile( g_pFullFileSystem, cacheName, "MOD" );
 
 	if ( !found ) 
 	{
+#if defined(PSVITA)
+		{
+			char _vbuf[256];
+			sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] LoadShaderCache: '%s' NOT FOUND", cacheName);
+			vita_log_write(_vbuf);
+		}
+#endif
 		Warning( "Could not load program cache file %s\n", cacheName );
 		return false;
 	}
+
+#if defined(PSVITA)
+	{
+		char _vbuf[256];
+		sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] LoadShaderCache: '%s' FOUND, root=%s", cacheName, pProgramCache->GetName());
+		vita_log_write(_vbuf);
+	}
+#endif
 
 	    if ( Q_stricmp( pProgramCache->GetName(), k_pszShaderCacheRootKey ) ) 
 	    {
@@ -3129,6 +3172,11 @@ VertexShader_t CShaderManager::CreateVertexShader( const char *pFileName, int nS
 {
 	MEM_ALLOC_CREDIT();
 
+#if defined(PSVITA)
+	static int nVitaShMgrVS = 0;
+	if (nVitaShMgrVS < 10) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] ShMgr::CreateVS #%d file=%s staticIdx=%d", nVitaShMgrVS, pFileName ? pFileName : "null", nStaticVshIndex); vita_log_write(_vbuf); nVitaShMgrVS++; }
+#endif
+
 	if ( !pFileName )
 	{
 		return INVALID_SHADER;
@@ -3166,6 +3214,11 @@ VertexShader_t CShaderManager::CreateVertexShader( const char *pFileName, int nS
 PixelShader_t CShaderManager::CreatePixelShader( const char *pFileName, int nStaticPshIndex, char *debugLabel )
 {
 	MEM_ALLOC_CREDIT();
+
+#if defined(PSVITA)
+	static int nVitaShMgrPS = 0;
+	if (nVitaShMgrPS < 10) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] ShMgr::CreatePS #%d file=%s staticIdx=%d", nVitaShMgrPS, pFileName ? pFileName : "null", nStaticPshIndex); vita_log_write(_vbuf); nVitaShMgrPS++; }
+#endif
 
 	if ( !pFileName )
 	{
@@ -3759,6 +3812,14 @@ void	CShaderManager::DoStartupShaderPreloading()
 	return;
 #endif
 
+#if defined(PSVITA)
+	{
+		char _vbuf[256];
+		sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] DoStartupShaderPreloading: mat_autoload=%d", mat_autoload_glshaders.GetInt());
+		vita_log_write(_vbuf);
+	}
+#endif
+
 	if (mat_autoload_glshaders.GetInt())
 	{
 		double flStartTime = Plat_FloatTime();
@@ -3772,16 +3833,42 @@ void	CShaderManager::DoStartupShaderPreloading()
 		if ( !LoadShaderCache("glbaseshaders.cfg") )		// factory cache
 #endif
 		{
+#if defined(PSVITA)
+			vita_log_write("[VITA] DoStartupShaderPreloading: glbaseshaders.cfg NOT FOUND");
+#endif
 			Warning( "Could not find base GL shader cache file\n" );
+		}
+		else
+		{
+#if defined(PSVITA)
+			vita_log_write("[VITA] DoStartupShaderPreloading: glbaseshaders.cfg LOADED OK");
+#endif
 		}
 
 		if ( !LoadShaderCache("glshaders.cfg") )			// user mutable cache
 		{
+#if defined(PSVITA)
+			vita_log_write("[VITA] DoStartupShaderPreloading: glshaders.cfg NOT FOUND");
+#endif
 			Warning( "Could not find user GL shader cache file\n" );
+		}
+		else
+		{
+#if defined(PSVITA)
+			vita_log_write("[VITA] DoStartupShaderPreloading: glshaders.cfg LOADED OK");
+#endif
 		}
 
 		double flEndTime = Plat_FloatTime();
 		Msg( "Precache: Took %d ms, Vertex %d, Pixel %d\n", ( int )( ( flEndTime - flStartTime ) * 1000.0 ), s_NumVertexShadersCreated, s_NumPixelShadersCreated );
+
+#if defined(PSVITA)
+		{
+			char _vbuf[256];
+			sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] DoStartupShaderPreloading: DONE VS=%d PS=%d", s_NumVertexShadersCreated, s_NumPixelShadersCreated);
+			vita_log_write(_vbuf);
+		}
+#endif
 	}
 }
 #endif

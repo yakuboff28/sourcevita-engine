@@ -189,6 +189,10 @@ extern int NET_SendToImpl( SOCKET s, const char FAR * buf, int len, const struct
 
 int CQueuedPacketSender::Run()
 {
+#ifdef PSVITA
+	// Vita: multiplayer networking not available — static TLS causes pthread cleanup corruption.
+	return 0;
+#else
 	 // Normally TT_INFINITE but we wakeup every 50ms just in case.
 	uint32 waitIntervalNoPackets = 50;
 	uint32 waitInterval = waitIntervalNoPackets;
@@ -258,10 +262,10 @@ int CQueuedPacketSender::Run()
 					);
 				}	
 				
-				delete pPacket;
-				m_QueuedPackets.RemoveAtHead();
-			}
+			delete pPacket;
+			m_QueuedPackets.RemoveAtHead();
 		}
 	}
+#endif
 }
 

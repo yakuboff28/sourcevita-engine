@@ -23,6 +23,7 @@
 #include <EGL/egl.h>
 #elif defined(TOGLES) && defined(PSVITA)
 #include <psp2/gxm.h>
+#include <psp2/kernel/clib.h>
 #include <vitashark.h>
 extern "C" {
 GLboolean vglInitExtended(int legacy_pool_size, int width, int height, int ram_threshold, SceGxmMultisampleMode msaa);
@@ -35,6 +36,8 @@ void vglSetupRuntimeShaderCompiler(int opt_level, int use_fastmath, int use_fast
 void vglSetupGarbageCollector(int priority, int affinity);
 void vglSetupScratchMemory(int scratch_for_dynamic, int scratch_for_stream);
 void vglSetupShaderPatcher(int buffer_mem_size, int vertex_usse_mem_size, int fragment_usse_mem_size);
+void vita_log_write(const char *msg);
+void vita_mark_vgl_ready(void);
 }
 #endif
 
@@ -524,13 +527,20 @@ InitReturnVal_t CSDLMgr::Init()
 	if (!SDL_WasInit(SDL_INIT_VIDEO))
 	{
 #ifdef PSVITA
+		vita_log_write("[VITA] CSDLMgr::Init: calling vitaGL init\n");
 		vglUseVramForUSSE(1);
 		vglUseExtraMem(0);
 		vglSetupRuntimeShaderCompiler(SHARK_OPT_FAST, 1, 1, 1);
 		vglSetupGarbageCollector(64, 0);
 		vglSetupScratchMemory(1, 1);
 		vglSetupShaderPatcher(1024 * 1024, 1024 * 1024, 1024 * 1024);
-		vglInitExtended(0x800000, 960, 544, 0x1000000, SCE_GXM_MULTISAMPLE_NONE);
+		int _vret = vglInitExtended(0x800000, 960, 544, 0x1000000, SCE_GXM_MULTISAMPLE_NONE);
+		{
+			char _vbuf[128];
+			sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] vglInitExtended returned %d\n", _vret);
+			vita_log_write(_vbuf);
+		}
+		vita_mark_vgl_ready();
 		vglWaitVblankStart(GL_TRUE);
 #else
 		if (SDL_Init(SDL_INIT_VIDEO) == -1)
@@ -858,8 +868,19 @@ bool CSDLMgr::CreateHiddenGameWindow( const char *pTitle, int width, int height 
 		Error( "Failed to create SDL window: %s", SDL_GetError() );
 	SetAssertDialogParent( m_Window );
 	m_GLContext = SDL_GL_CreateContext(m_Window);
+	{
+		char _vbuf[128];
+		sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] SDL_GL_CreateContext returned m_GLContext=%p\n", (void*)m_GLContext);
+		vita_log_write(_vbuf);
+	}
 	SDL_GL_MakeCurrent(m_Window, m_GLContext);
+	vita_log_write("[VITA] SDL_GL_MakeCurrent done\n");
 	gGL = GetOpenGLEntryPoints(VoidFnPtrLookup_GlMgr);
+	{
+		char _vbuf[128];
+		sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] gGL=%p, calling glClear/SwapWindow\n", (void*)gGL);
+		vita_log_write(_vbuf);
+	}
 	gGL->glGenFramebuffers(1, &m_readFBO);
 	gGL->glViewport(0, 0, width, height);
 	gGL->glScissor(0, 0, width, height);

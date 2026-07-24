@@ -2429,6 +2429,8 @@ static inline void DrawDisplacementsInLeaf( CWorldRenderList *pRenderList, mleaf
 	for ( int i = 0; i < pLeaf->dispCount; i++ )
 	{
 		IDispInfo *pDispInfo = MLeaf_Disaplcement( pLeaf, i );
+		if ( !pDispInfo )
+			continue;
 
 		// NOTE: We're not using the displacement's touched method here 
 		// because we're just using the parent surface's visframe in the

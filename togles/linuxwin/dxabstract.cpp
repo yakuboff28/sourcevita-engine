@@ -2504,9 +2504,11 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 				// glmParams.m_modeIndex  hmmmmm, client doesn't give us a mode number, just a resolution..
 		#endif
 	
-	printf( "[VITA_TRACE] Create: before NewContext\n" );
+	vita_log_write("[VITA] Create: before NewContext\n");
 	m_ctx = GLMgr::aGLMgr()->NewContext( this, &glmParams );
-	printf( "[VITA_TRACE] Create: after NewContext, m_ctx=%p\n", (void*)m_ctx );
+	char _cbuf[128];
+	sceClibSnprintf(_cbuf, sizeof(_cbuf), "[VITA] Create: after NewContext, m_ctx=%p\n", (void*)m_ctx);
+	vita_log_write(_cbuf);
 	if (!m_ctx)
 	{
 		GLMPRINTF(("<-X- IDirect3DDevice9::Create (error out)"));
@@ -2646,7 +2648,7 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 	FullFlushStates();
 	printf( "[VITA_TRACE] Create: after FullFlushStates\n" );
 	
-	printf( "[VITA_TRACE] Create: FULL COMPLETE, returning S_OK\n" );
+	vita_log_write("[VITA] Create: FULL COMPLETE, returning S_OK\n");
 	GLMPRINTF(("<-X- IDirect3DDevice9::Create complete"));
 
 	// so GetClientRect can return sane answers
@@ -4050,6 +4052,12 @@ static int ShadowDepthSamplerMaskFromName( const char *pName )
 
 HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixelShader9** ppShader, const char *pShaderName, char *pDebugLabel, const uint32 *pCentroidMask )
 {
+#if defined(PSVITA)
+	static int nVitaPSCount = 0;
+	if (nVitaPSCount < 30) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] CreatePixelShader #%d name=%s", nVitaPSCount, pShaderName ? pShaderName : "?"); vita_log_write(_vbuf); nVitaPSCount++; }
+	else if (nVitaPSCount == 30) { vita_log_write("[VITA] CreatePixelShader: 30+ reached, suppressing further logs\n"); nVitaPSCount++; }
+	else { nVitaPSCount++; }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = D3DERR_INVALIDCALL;
@@ -4345,6 +4353,12 @@ HRESULT IDirect3DDevice9::SetPixelShaderConstantI(UINT StartRegister,CONST int* 
 
 HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVertexShader9** ppShader, const char *pShaderName, char *pDebugLabel)
 {
+#if defined(PSVITA)
+	static int nVitaVSCount = 0;
+	if (nVitaVSCount < 30) { char _vbuf[256]; sceClibSnprintf(_vbuf, sizeof(_vbuf), "[VITA] CreateVertexShader #%d name=%s", nVitaVSCount, pShaderName ? pShaderName : "?"); vita_log_write(_vbuf); nVitaVSCount++; }
+	else if (nVitaVSCount == 30) { vita_log_write("[VITA] CreateVertexShader: 30+ reached, suppressing further logs\n"); nVitaVSCount++; }
+	else { nVitaVSCount++; }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = D3DERR_INVALIDCALL;
@@ -5543,16 +5557,24 @@ HRESULT IDirect3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT Pr
 #if 1 //ifndef OSX
 
 static int g_nDrawCount = 0;
+static int g_nDrawLogged = 0;
 
 HRESULT IDirect3DDevice9::DrawIndexedPrimitive( D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount )
 {
 	tmZone( TELEMETRY_LEVEL2, TMZF_NONE, "%s", __FUNCTION__ );
 	if ( !m_ctx ) return S_OK;
-	if ( ( ++g_nDrawCount % 300 ) == 1 )
+	g_nDrawCount++;
+	if ( g_nDrawCount <= 5 || (g_nDrawCount % 300) == 0 )
 	{
-		printf( "[VITA_TRACE] DrawIndexedPrimitive #%d\n", g_nDrawCount );
+		char _dbuf[256];
+		sceClibSnprintf(_dbuf, sizeof(_dbuf),
+			"[VITA] DIP #%d prim=%d verts=%d m_pBoundPair=%p m_drawingProgVS=%p m_drawingProgFS=%p\n",
+			g_nDrawCount, primCount, NumVertices,
+			m_ctx->m_pBoundPair,
+			m_ctx->m_drawingProgram[kGLMVertexProgram],
+			m_ctx->m_drawingProgram[kGLMFragmentProgram]);
+		vita_log_write(_dbuf);
 	}
-	printf( "[VITA_DIP] DrawIndexedPrimitive #%d\n", g_nDrawCount );
 	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
 		
 	TOGL_NULL_DEVICE_CHECK;

@@ -36,6 +36,7 @@ extern "C" void vita_log_write(const char *msg);
 
 #if defined(PSVITA)
 extern "C" void vita_log_write(const char *buf);
+extern "C" void vita_screen_color(float r, float g, float b);
 extern "C" int sceClibSnprintf(char *, unsigned, const char *, ...);
 #endif
 #include "host.h"
@@ -1037,7 +1038,14 @@ int Sys_InitGame( CreateInterfaceFn appSystemFactory, const char* pBaseDir, void
 	}
 #endif
 
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame BEGIN\n");
+#endif
+
 	extern void InitMathlib( void );
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> InitMathlib\n");
+#endif
 	InitMathlib();
 	
 	FileSystem_SetWhitelistSpewFlags();
@@ -1087,6 +1095,9 @@ int Sys_InitGame( CreateInterfaceFn appSystemFactory, const char* pBaseDir, void
 #endif
 
 	// Initialize clock
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> Sys_Init\n");
+#endif
 	TRACEINIT( Sys_Init(), Sys_Shutdown() );
 
 #if defined(_DEBUG)
@@ -1102,7 +1113,13 @@ int Sys_InitGame( CreateInterfaceFn appSystemFactory, const char* pBaseDir, void
 	// NOTE: Can't use COM_CheckParm here because it hasn't been set up yet.
 	SeedRandomNumberGenerator( CommandLine()->FindParm( "-random_invariant" ) != 0 );
 
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> Sys_InitMemory\n");
+#endif
 	TRACEINIT( Sys_InitMemory(), Sys_ShutdownMemory() );
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> Host_Init\n");
+#endif
 TRACEINIT( Host_Init( s_bIsDedicated ), Host_Shutdown() );
 if ( !host_initialized )
 	{

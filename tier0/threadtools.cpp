@@ -187,8 +187,15 @@ static void* ThreadProcConvert( void *pParam )
 }
 
 #else
+#ifdef PSVITA
+extern "C" void vita_setup_child_tls(void);
+#endif
+
 static void* ThreadProcConvert( void *pParam )
 {
+#ifdef PSVITA
+	vita_setup_child_tls();
+#endif
 	ThreadProcInfo_t info = *((ThreadProcInfo_t *)pParam);
 	AllocateThreadID();
 	delete ((ThreadProcInfo_t *)pParam);

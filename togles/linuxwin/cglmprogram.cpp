@@ -33,6 +33,11 @@
 #include "tier1/KeyValues.h"
 #include "tier0/fasttimer.h"
 
+#ifdef PSVITA
+extern "C" void vita_log_write(const char *msg);
+#include <psp2/kernel/clib.h>
+#endif
+
 #if GLMDEBUG && defined( _MSC_VER )
 #include <direct.h>
 #endif
@@ -58,6 +63,49 @@ static CCycleCount	gShaderCompileQueryTime;
 static CCycleCount	gShaderLinkTime;
 static int			gShaderLinkCount = 0;
 static CCycleCount	gShaderLinkQueryTime;
+
+#ifdef PSVITA
+static int g_nVitaShaderCompiles = 0;
+static int g_nVitaShaderCompileFails = 0;
+static int g_nVitaShaderLinks = 0;
+static int g_nVitaShaderLinkFails = 0;
+static bool g_bVitaShaderLoggedFirstFail = false;
+
+static void vita_shader_log_fail(const char *tag, const char *log, const char *source)
+{
+	char buf[2048];
+	char *p = buf;
+	int remaining = sizeof(buf) - 1;
+
+	int n = sceClibSnprintf(p, remaining, "[VITA_SHADER] %s\n", tag);
+	p += n; remaining -= n;
+
+	if (log && log[0]) {
+		n = sceClibSnprintf(p, remaining, "  log: %s\n", log);
+		p += n; remaining -= n;
+	}
+
+	if (source && remaining > 80) {
+		int lines = 0;
+		const char *s = source;
+		n = sceClibSnprintf(p, remaining, "  src[0-5]:\n");
+		p += n; remaining -= n;
+		while (*s && lines < 5 && remaining > 60) {
+			const char *eol = s;
+			while (*eol && *eol != '\n' && *eol != '\r') eol++;
+			int len = (int)(eol - s);
+			if (len > 56) len = 56;
+			n = sceClibSnprintf(p, remaining, "    %.*s\n", len, s);
+			p += n; remaining -= n;
+			s = eol;
+			if (*s == '\r') s++;
+			if (*s == '\n') s++;
+			lines++;
+		}
+	}
+	vita_log_write(buf);
+}
+#endif
 CON_COMMAND( gl_shader_compile_time_dump, "Dump  stats shader compile time." )
 {
 	ConMsg( "Shader Compile Time: %u ms (Count: %d) / Query: %u ms \n", (uint32)gShaderCompileTime.GetMilliseconds(), gShaderCompileCount, (uint32)gShaderCompileQueryTime.GetMilliseconds() );
@@ -91,6 +139,8 @@ GLenum	GLMProgTypeToGLSLEnum( EGLMProgramType type )
 	return result;
 }
 
+static int g_nVitaProgramsCreated = 0;
+
 CGLMProgram::CGLMProgram( GLMContext *ctx, EGLMProgramType type )
 {
 	m_ctx = ctx;
@@ -99,6 +149,15 @@ CGLMProgram::CGLMProgram( GLMContext *ctx, EGLMProgramType type )
 	m_type		= type;
 	m_nHashTag	= rand() ^ ( rand() << 15 );
 	m_text		= NULL;	// no text yet
+
+#ifdef PSVITA
+	g_nVitaProgramsCreated++;
+	if (g_nVitaProgramsCreated <= 5) {
+		char buf[128];
+		sceClibSnprintf(buf, sizeof(buf), "[VITA] CGLMProgram created #%d type=%d", g_nVitaProgramsCreated, (int)type);
+		vita_log_write(buf);
+	}
+#endif
 	
 #if GLMDEBUG
 	m_editable	= NULL;
@@ -363,8 +422,18 @@ void	CGLMProgram::Compile( EGLMProgramLang lang )
 				gGL->glGetShaderInfoLog( glslDesc->m_object.glsl, sizeof(log), &maxLength, log );
 				Msg("shader compile log: %s\n", log);
 #ifdef PSVITA
-				printf("[VITA_SHADER] COMPILE FAILED: %s\n", log);
-				printf("[VITA_SHADER] Source:\n%s\n", section);
+				g_nVitaShaderCompileFails++;
+				if (!g_bVitaShaderLoggedFirstFail) {
+					g_bVitaShaderLoggedFirstFail = true;
+					const char *typeName = (m_type == kGLMVertexProgram) ? "VS" : "FS";
+					char tag[128];
+					sceClibSnprintf(tag, sizeof(tag), "COMPILE FAIL #%d (%s) GL=%d", g_nVitaShaderCompileFails, typeName, glslDesc->m_object.glsl);
+					vita_shader_log_fail(tag, log, section);
+				} else if ((g_nVitaShaderCompileFails % 50) == 0) {
+					char tag[64];
+					sceClibSnprintf(tag, sizeof(tag), "COMPILE FAIL count=%d", g_nVitaShaderCompileFails);
+					vita_shader_log_fail(tag, log, NULL);
+				}
 #endif
 				Msg("Shader %d source is:\n===============\n%s\nn===============\n", glslDesc->m_object.glsl, section);											
 			}
@@ -379,6 +448,23 @@ void	CGLMProgram::Compile( EGLMProgramLang lang )
 #endif
 
 			glslDesc->m_compiled = true;	// compiled but not necessarily valid
+
+#ifdef PSVITA
+			g_nVitaShaderCompiles++;
+			if (g_nVitaShaderCompiles == 1) {
+				const char *typeName = (m_type == kGLMVertexProgram) ? "VS" : "FS";
+				char buf[256];
+				sceClibSnprintf(buf, sizeof(buf), "[VITA_SHADER] First compile OK: %s GL=%d len=%d",
+					typeName, glslDesc->m_object.glsl, glslDesc->m_textLength);
+				vita_log_write(buf);
+			}
+			if ((g_nVitaShaderCompiles % 200) == 0) {
+				char buf[128];
+				sceClibSnprintf(buf, sizeof(buf), "[VITA_SHADER] compiled=%d failed=%d",
+					g_nVitaShaderCompiles, g_nVitaShaderCompileFails);
+				vita_log_write(buf);
+			}
+#endif
 
 			// Check shader validity at creation time.  This will cause the driver to not be able to
 			// multi-thread/defer shader compiles, but it is useful for getting error messages on the
@@ -983,6 +1069,30 @@ bool CGLMShaderPair::SetProgramPair( CGLMProgram *vp, CGLMProgram *fp )
 #endif
 
 		// now link
+#ifdef PSVITA
+		// Prevent vitaGL crash: if either shader failed to compile, skip linking.
+		// vitaGL's glLinkProgram crashes when accessing NULL GXP programs in POSTPONED mode.
+		GLint vpCompiled = 0, fpCompiled = 0;
+		gGL->glGetShaderiv(vp->m_descs[kGLMGLSL].m_object.glsl, GL_COMPILE_STATUS, &vpCompiled);
+		gGL->glGetShaderiv(fp->m_descs[kGLMGLSL].m_object.glsl, GL_COMPILE_STATUS, &fpCompiled);
+		if (!vpCompiled || !fpCompiled) {
+			g_nVitaShaderLinks++;
+			g_nVitaShaderLinkFails++;
+			if (g_nVitaShaderLinkFails <= 5) {
+				char tag[128];
+				sceClibSnprintf(tag, sizeof(tag), "LINK SKIP #%d (VP=%d FP=%d) prog=%d",
+					g_nVitaShaderLinkFails, vpCompiled, fpCompiled, m_program);
+				vita_log_write(tag);
+			} else if ((g_nVitaShaderLinkFails % 200) == 0) {
+				char buf[128];
+				sceClibSnprintf(buf, sizeof(buf), "[VITA_SHADER] link_skip=%d link_ok=%d",
+					g_nVitaShaderLinkFails, g_nVitaShaderLinks - g_nVitaShaderLinkFails);
+				vita_log_write(buf);
+			}
+		}
+		if (vpCompiled && fpCompiled)
+#endif
+		{
 		gGL->glLinkProgram( m_program );
 
 		GLint isLinked = 0;
@@ -999,11 +1109,37 @@ bool CGLMShaderPair::SetProgramPair( CGLMProgram *vp, CGLMProgram *fp )
 				Msg("vp: \n%s\nfp: \n%s\n", vp->m_text, fp->m_text );
 				Msg("shader %d link log: %s\n", m_program, log);
 #ifdef PSVITA
-				printf("[VITA_SHADER] LINK FAILED: %s\n", log);
+				g_nVitaShaderLinks++;
+				g_nVitaShaderLinkFails++;
+				if (g_nVitaShaderLinkFails <= 5) {
+					char tag[128];
+					sceClibSnprintf(tag, sizeof(tag), "LINK FAIL #%d prog=%d", g_nVitaShaderLinkFails, m_program);
+					vita_shader_log_fail(tag, log, NULL);
+				} else if ((g_nVitaShaderLinkFails % 50) == 0) {
+					char buf[128];
+					sceClibSnprintf(buf, sizeof(buf), "[VITA_SHADER] link_ok=%d link_fail=%d", g_nVitaShaderLinks, g_nVitaShaderLinkFails);
+					vita_log_write(buf);
+				}
 #endif
 			}
 		}
-		
+		else
+		{
+#ifdef PSVITA
+			g_nVitaShaderLinks++;
+			if (g_nVitaShaderLinks == 1) {
+				vita_log_write("[VITA_SHADER] First link OK");
+			}
+			if ((g_nVitaShaderLinks % 200) == 0) {
+				char buf[128];
+				sceClibSnprintf(buf, sizeof(buf), "[VITA_SHADER] link_ok=%d link_fail=%d",
+					g_nVitaShaderLinks, g_nVitaShaderLinkFails);
+				vita_log_write(buf);
+			}
+#endif
+		}
+		}
+
 		m_bCheckLinkStatus = true;
 	}
 	else

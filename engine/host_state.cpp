@@ -9,6 +9,7 @@
 #include "host_state.h"
 #ifdef PSVITA
 #include <psp2/kernel/clib.h>
+extern "C" void vita_log_write(const char *msg);
 #endif
 #include "eiface.h"
 #include "quakedef.h"
@@ -340,7 +341,7 @@ void CHostState::GameShutdown()
 void CHostState::State_NewGame()
 {
 #ifdef PSVITA
-	sceClibPrintf("[VITA] State_NewGame entered\n");
+	vita_log_write("[VITA] State_NewGame entered\n");
 #endif
 	CETWScope timer( "CHostState::State_NewGame" );
 

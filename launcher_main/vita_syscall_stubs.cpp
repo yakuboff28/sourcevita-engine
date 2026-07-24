@@ -108,3 +108,32 @@ extern "C" void _exit_r( struct _reent *r, int rc )
 	while ( 1 )
 		;
 }
+
+// ---- pthread wrappers (single-threaded Vita, all no-ops) ----
+
+extern "C" {
+
+int __wrap_pthread_mutex_init(void *m, const void *a) { (void)m; (void)a; return 0; }
+int __wrap_pthread_mutex_destroy(void *m) { (void)m; return 0; }
+int __wrap_pthread_mutex_lock(void *m) { (void)m; return 0; }
+int __wrap_pthread_mutex_trylock(void *m) { (void)m; return 0; }
+int __wrap_pthread_mutex_unlock(void *m) { (void)m; return 0; }
+int __wrap_pthread_create(void *t, const void *a, void *(*fn)(void*), void *arg) { (void)t; (void)a; (void)fn; (void)arg; return 0; }
+int __wrap_pthread_join(void *t, void **v) { (void)t; (void)v; return 0; }
+int __wrap_pthread_cond_init(void *c, const void *a) { (void)c; (void)a; return 0; }
+int __wrap_pthread_cond_destroy(void *c) { (void)c; return 0; }
+int __wrap_pthread_cond_wait(void *c, void *m) { (void)c; (void)m; return 0; }
+int __wrap_pthread_cond_signal(void *c) { (void)c; return 0; }
+int __wrap_pthread_cond_broadcast(void *c) { (void)c; return 0; }
+int __wrap_pthread_cond_timedwait(void *c, void *m, const void *t) { (void)c; (void)m; (void)t; return 0; }
+int __wrap_pthread_rwlock_rdlock(void *rw) { (void)rw; return 0; }
+int __wrap_pthread_rwlock_wrlock(void *rw) { (void)rw; return 0; }
+int __wrap_pthread_rwlock_unlock(void *rw) { (void)rw; return 0; }
+int __wrap_pthread_rwlock_init(void *rw, const void *a) { (void)rw; (void)a; return 0; }
+int __wrap_pthread_rwlock_destroy(void *rw) { (void)rw; return 0; }
+int __wrap_pthread_attr_init(void *a) { (void)a; return 0; }
+int __wrap_pthread_attr_destroy(void *a) { (void)a; return 0; }
+int __wrap_pthread_attr_setstacksize(void *a, size_t s) { (void)a; (void)s; return 0; }
+int __wrap_pthread_setname_np(void *t, const char *n) { (void)t; (void)n; return 0; }
+
+}

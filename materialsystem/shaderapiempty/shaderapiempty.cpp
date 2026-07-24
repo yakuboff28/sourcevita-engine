@@ -272,6 +272,13 @@ public:
 //-----------------------------------------------------------------------------
 // The DX8 implementation of the shader device
 //-----------------------------------------------------------------------------
+#ifdef PSVITA
+extern "C" int vita_is_vgl_ready(void);
+extern "C" void glClearColor(float, float, float, float);
+extern "C" void glClear(unsigned int);
+extern "C" void vglSwapBuffers(int);
+#endif
+
 class CShaderDeviceEmpty : public IShaderDevice
 {
 public:
@@ -285,7 +292,16 @@ public:
 	virtual void GetBackBufferDimensions( int& width, int& height ) const;
 	virtual int  StencilBufferBits() const { return 0; }
 	virtual bool IsAAEnabled() const { return false; }
-	virtual void Present( ) {}
+
+	virtual void Present( ) {
+#ifdef PSVITA
+		if (vita_is_vgl_ready()) {
+			glClearColor(0.0f, 0.2f, 0.8f, 1.0f);
+			glClear(0x4000);
+			vglSwapBuffers(0);
+		}
+#endif
+	}
 	virtual void GetWindowSize( int &width, int &height ) const;
 	virtual bool AddView( void* hwnd );
 	virtual void RemoveView( void* hwnd );
@@ -1250,7 +1266,7 @@ private:
 // Class Factory
 //-----------------------------------------------------------------------------
 
-static CShaderAPIEmpty g_ShaderAPIEmpty;
+CShaderAPIEmpty g_ShaderAPIEmpty;
 static CShaderShadowEmpty g_ShaderShadow;
 
 // FIXME: Remove; it's for backward compat with the materialsystem only for now

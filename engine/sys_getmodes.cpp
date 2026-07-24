@@ -662,6 +662,10 @@ bool CVideoMode_Common::CreateGameWindow( int nWidth, int nHeight, bool bWindowe
         DrawStartupGraphic();
 
 		COM_TimestampedLog( "DrawStartupGraphic - Finish" );
+
+#ifdef DX_TO_GL_ABSTRACTION
+		g_pMaterialSystem->DoStartupShaderPreloading();
+#endif
     }
 
     return true;
@@ -982,10 +986,6 @@ void CVideoMode_Common::DrawStartupGraphic()
 			g_pMaterialSystem->SwapBuffers();
 		}
 	}
-
-#ifdef DX_TO_GL_ABSTRACTION
-	g_pMaterialSystem->DoStartupShaderPreloading();
-#endif
 
     pMaterial->Release();
     pLoadingMaterial->Release();

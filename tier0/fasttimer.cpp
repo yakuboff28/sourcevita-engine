@@ -29,23 +29,35 @@ CClockSpeedInit g_ClockSpeedInit CONSTRUCT_EARLY;
 
 void CClockSpeedInit::Init()
 {
+	// Use inline asm to get variable addresses — bypasses GOT.
+	// At constructor(101) time the kernel hasn't processed SCE_RELA yet,
+	// so GOT entries contain garbage → data abort.
+	uint64 *pClockSpeed;
+	unsigned long *pdwClockSpeed;
+	double *pMicro, *pMilli, *pSec;
+	asm("ldr %0, =g_ClockSpeed" : "=r"(pClockSpeed));
+	asm("ldr %0, =g_dwClockSpeed" : "=r"(pdwClockSpeed));
+	asm("ldr %0, =g_ClockSpeedMicrosecondsMultiplier" : "=r"(pMicro));
+	asm("ldr %0, =g_ClockSpeedMillisecondsMultiplier" : "=r"(pMilli));
+	asm("ldr %0, =g_ClockSpeedSecondsMultiplier" : "=r"(pSec));
+
 	const CPUInformation& cpuinfo = *GetCPUInformation();
 
-	g_ClockSpeed = cpuinfo.m_Speed;
+	*pClockSpeed = cpuinfo.m_Speed;
 
 	// cycle counter runs as doc'd at 1/64 Xbox 3.2GHz clock speed, thus 50 Mhz
 	if ( IsX360() )
 	{
-		g_ClockSpeed /= 64L;
+		*pClockSpeed /= 64L;
 	}
 
 	// Avoid integer overflow when writing to g_dwClockSpeed
-	if ( g_ClockSpeed <= ULONG_MAX )
-		g_dwClockSpeed = (unsigned long)g_ClockSpeed;
+	if ( *pClockSpeed <= ULONG_MAX )
+		*pdwClockSpeed = (unsigned long)*pClockSpeed;
 	else
-		g_dwClockSpeed = ULONG_MAX;
+		*pdwClockSpeed = ULONG_MAX;
 
-	g_ClockSpeedMicrosecondsMultiplier = 1000000.0 / (double)g_ClockSpeed;
-	g_ClockSpeedMillisecondsMultiplier = 1000.0 / (double)g_ClockSpeed;
-	g_ClockSpeedSecondsMultiplier = 1.0 / (double)g_ClockSpeed;
+	*pMicro = 1000000.0 / (double)*pClockSpeed;
+	*pMilli = 1000.0 / (double)*pClockSpeed;
+	*pSec = 1.0 / (double)*pClockSpeed;
 }

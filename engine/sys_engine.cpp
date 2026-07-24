@@ -39,6 +39,12 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+#ifdef PSVITA
+extern "C" void vita_log_write(const char *msg);
+extern "C" void vita_screen_color(float r, float g, float b);
+extern "C" int sceClibSnprintf(char *, unsigned, const char *, ...);
+#endif
+
 #ifdef POSIX
 #include <signal.h>
 #endif
@@ -211,9 +217,17 @@ bool CEngine::Load( bool bDedicated, const char *rootdir )
 {
 bool success = false;
 
+#ifdef PSVITA
+	vita_log_write("[VITA] CEngine::Load entered\n");
+	vita_screen_color(0.7f, 0.7f, 0.0f);
+#endif
+
 	// Activate engine
 	// NOTE: We must bypass the 'next state' block here for initialization to work properly.
 	m_nDLLState = m_nNextDLLState = InEditMode() ? DLL_PAUSED : DLL_ACTIVE;
+#ifdef PSVITA
+	vita_log_write("[VITA] CEngine::Load -> Sys_InitGame\n");
+#endif
 if ( Sys_InitGame( 
 		g_AppSystemFactory,
 		rootdir, 
@@ -221,10 +235,16 @@ if ( Sys_InitGame(
 		bDedicated ) )
 	{
 		success = true;
+#ifdef PSVITA
+		vita_log_write("[VITA] CEngine::Load -> UpdateMaterialSystemConfig\n");
+#endif
 
 		UpdateMaterialSystemConfig();
 	}
 	
+#ifdef PSVITA
+	{ char _b[128]; sceClibSnprintf(_b, sizeof(_b), "[VITA] CEngine::Load returning %d\n", success ? 1 : 0); vita_log_write(_b); }
+#endif
 	return success;
 }
 

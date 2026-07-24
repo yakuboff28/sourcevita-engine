@@ -453,11 +453,10 @@ def configure(conf):
 		ext = '.exe' if sys.platform == 'win32' else ''
 		conf.env.CC = [vitasdk + '/bin/arm-vita-eabi-gcc' + ext]
 		conf.env.CXX = [vitasdk + '/bin/arm-vita-eabi-g++' + ext]
-	conf.load('subproject xcompile compiler_c compiler_cxx gitversion clang_compilation_database strip_on_install_v2 waf_unit_test enforce_pic')
-	if conf.env.DEST_OS == 'vita':
-		conf.env.LINKFLAGS_cshlib = ['-shared', '-nostartfiles']
-		conf.env.LINKFLAGS_cxxshlib = ['-shared', '-nostartfiles']
-		conf.env.LINKFLAGS += []
+	# Build tools list without enforce_pic for Vita (it adds -fPIC which we must NOT have)
+	_vita_tools = 'subproject xcompile compiler_c compiler_cxx gitversion clang_compilation_database strip_on_install_v2 waf_unit_test'
+	_nonvita_tools = _vita_tools + ' enforce_pic'
+	conf.load(_nonvita_tools if conf.env.DEST_OS != 'vita' else _vita_tools)
 	if conf.env.DEST_OS == 'win32' and conf.env.DEST_CPU == 'amd64':
 		conf.load('masm')
 	elif conf.env.DEST_OS == 'darwin':
@@ -636,6 +635,19 @@ def configure(conf):
 	conf.env.append_unique('CXXFLAGS', cxxflags)
 	conf.env.append_unique('LINKFLAGS', linkflags)
 	conf.env.append_unique('INCLUDES', [os.path.abspath('common/')])
+
+	# LAST: strip any -fPIC that slipped in from waf internals (gcc.py, enforce_pic, optimization flags)
+	# Must be AFTER all append_unique calls or -fPIC gets re-added
+	if conf.env.DEST_OS == 'vita':
+		for var in ('CFLAGS', 'CXXFLAGS', 'CFLAGS_cstlib', 'CXXFLAGS_cxxstlib',
+					'CFLAGS_cshlib', 'CXXFLAGS_cxxshlib', 'CFLAGS_MACBUNDLE', 'CXXFLAGS_MACBUNDLE',
+					'LINKFLAGS'):
+			if var in conf.env:
+				conf.env[var] = [f for f in conf.env[var] if f != '-fPIC']
+		conf.env.CFLAGS += ['-fno-PIC', '-fno-PIE']
+		conf.env.CXXFLAGS += ['-fno-PIC', '-fno-PIE']
+		conf.env.LINKFLAGS_cshlib = ['-shared', '-nostartfiles']
+		conf.env.LINKFLAGS_cxxshlib = ['-shared', '-nostartfiles']
 
 	if conf.env.DEST_OS == 'vita':
 		conf.env.append_unique('LDFLAGS', ['-Wl,--end-group', '-Wl,--allow-multiple-definition'])
