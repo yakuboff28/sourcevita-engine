@@ -45,6 +45,59 @@ def build(bld):
 		source += ['vita_innergrouplink.cpp']
 		source += ['vita_gamestubs.cpp']
 		source += ['vita_stdiowrap.cpp']
+		# Compile stdshader_dx9 sources directly (no archive, no --whole-archive)
+		# This pulls in BEGIN_VS_SHADER global constructors for shader registration
+		# without the 17000+ GOT relocations that the archive/whole-archive approach creates
+		stdshader_dir = '../materialsystem/stdshaders'
+		source += [stdshader_dir + '/BaseVSShader.cpp']
+		source += [stdshader_dir + '/lightmappedgeneric_dx9.cpp']
+		source += [stdshader_dir + '/lightmappedgeneric_dx9_helper.cpp']
+		source += [stdshader_dir + '/vertexlitgeneric_dx9.cpp']
+		source += [stdshader_dir + '/vertexlitgeneric_dx9_helper.cpp']
+		source += [stdshader_dir + '/unlitgeneric_dx9.cpp']
+		source += [stdshader_dir + '/wireframe_dx9.cpp']
+		source += [stdshader_dir + '/eye_refract.cpp']
+		source += [stdshader_dir + '/eye_refract_helper.cpp']
+		source += [stdshader_dir + '/eyes_dx9.cpp']
+		source += [stdshader_dir + '/eyes_dx8_dx9_helper.cpp']
+		source += [stdshader_dir + '/shadow.cpp']
+		source += [stdshader_dir + '/depthwrite.cpp']
+		source += [stdshader_dir + '/unlittwotexture_dx9.cpp']
+		source += [stdshader_dir + '/sprite_dx9.cpp']
+		source += [stdshader_dir + '/sky_dx9.cpp']
+		source += [stdshader_dir + '/water.cpp']
+		source += [stdshader_dir + '/refract.cpp']
+		source += [stdshader_dir + '/refract_dx9_helper.cpp']
+		source += [stdshader_dir + '/cloak.cpp']
+		source += [stdshader_dir + '/cloak_dx9_helper.cpp']
+		source += [stdshader_dir + '/cloak_blended_pass_helper.cpp']
+		source += [stdshader_dir + '/modulate_dx9.cpp']
+		source += [stdshader_dir + '/DecalModulate_dx9.cpp']
+		source += [stdshader_dir + '/DecalBaseTimesLightmapAlphaBlendSelfIllum_dx9.cpp']
+		source += [stdshader_dir + '/worldvertextransition.cpp']
+		source += [stdshader_dir + '/worldvertextransition_dx8_helper.cpp']
+		source += [stdshader_dir + '/worldvertexalpha.cpp']
+		source += [stdshader_dir + '/worldtwotextureblend.cpp']
+		source += [stdshader_dir + '/shadowbuild_dx9.cpp']
+		source += [stdshader_dir + '/shadowmodel_dx9.cpp']
+		source += [stdshader_dir + '/pbr_dx9.cpp']
+		source += [stdshader_dir + '/core_dx9.cpp']
+		source += [stdshader_dir + '/writestencil_dx9.cpp']
+		source += [stdshader_dir + '/writez_dx9.cpp']
+		source += [stdshader_dir + '/showz.cpp']
+		source += [stdshader_dir + '/teeth.cpp']
+		source += [stdshader_dir + '/eyeball.cpp']
+		source += [stdshader_dir + '/particlelitgeneric_dx9.cpp']
+		source += [stdshader_dir + '/particlelitgeneric_dx9_helper.cpp']
+		source += [stdshader_dir + '/particlesphere_dx9.cpp']
+		# Helper files needed by the above shaders
+		source += [stdshader_dir + '/emissive_scroll_blended_pass_helper.cpp']
+		source += [stdshader_dir + '/flesh_interior_blended_pass_helper.cpp']
+		source += [stdshader_dir + '/weapon_sheen_pass_helper.cpp']
+		source += [stdshader_dir + '/skin_dx9_helper.cpp']
+		source += [stdshader_dir + '/spritecard.cpp']
+		includes += [stdshader_dir, stdshader_dir + '/fxctmp9', stdshader_dir + '/vshtmp9']
+		defines += ['STDSHADER_DX9_DLL_EXPORT', 'FAST_MATERIALVAR_ACCESS']
 		source += ['../thirdparty/SDL-src/src/thread/vita/SDL_sysmutex.c']
 		source += [
 			'../build/vita_gl_objs/atitc_utils.o',
@@ -77,8 +130,10 @@ def build(bld):
 			'../build/vita_gl_objs/texture_swizzler.o',
 			'../build/vita_gl_objs/textures.o',
 			'../build/vita_gl_objs/vgl.o',
+			'../build/vita_gl_objs/vita_param_safe.o',
 		]
 		linkflags = [
+			'-Wl,-T,' + os.path.join(os.getcwd(), 'launcher_main', 'vita.ld'),
 			'-Wl,--allow-multiple-definition',
 			'-Wl,--wrap=exit',
 			'-Wl,--wrap=abort',
@@ -125,9 +180,12 @@ def build(bld):
 			'-L/mnt/g/CAP/srceng-vita/source-vita-main/build/lib',
 			'-lbz2',
 			'-lvitashark',
+			'-lSceShaccCg_stub',
 			'-lSceShaccCgExt',
 			'-lSceCommonDialog_stub',
 			'-lSceKernelThreadMgr_stub',
+			'-lSceAppMgr_stub',
+			'-lSceCpuForDriver_stub',
 		]
 
 	install_path = bld.env.BINDIR

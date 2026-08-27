@@ -28,6 +28,11 @@
 
 #include "tier0/memdbgon.h"
 
+#if defined( PSVITA )
+extern "C" void vita_log_write(const char *msg);
+#include <psp2/kernel/clib.h>
+#endif
+
 #ifdef _WIN32
 #pragma warning (disable:4189 4701)
 #endif
@@ -199,6 +204,26 @@ IDirect3DBaseTexture* CreateD3DTexture( int width, int height, int nDepth,
 		return 0;
 	}
 
+#if defined( PSVITA )
+	// v57 probe: does CreateD3DTexture ever receive a WORLD texture (VTF)
+	// or only render targets? dstFormat = ImageFormat enum, d3dFormat =
+	// the resolved D3D format. This names the exact format that would die
+	// before the vitaGL CreateTexture (dxabstract) ever runs.
+	{
+		static int _v57_d3d = 0;
+		if ( _v57_d3d < 192 )
+		{
+			_v57_d3d++;
+			char _mbuf[512];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_D3D] #%d %dx%dx%d imgFmt=%d d3dFmt=0x%X levels=%d flags=0x%X label=%s\n",
+				_v57_d3d, width, height, nDepth, (int)dstFormat, (unsigned)d3dFormat,
+				numLevels, nCreationFlags, debugLabel ? debugLabel : "(null)" );
+			vita_log_write(_mbuf);
+		}
+	}
+#endif
+
 	IDirect3DBaseTexture* pBaseTexture = NULL;
 	IDirect3DTexture* pD3DTexture = NULL;
 	IDirect3DCubeTexture* pD3DCubeTexture = NULL;
@@ -339,6 +364,21 @@ IDirect3DBaseTexture* CreateD3DTexture( int width, int height, int nDepth,
 		default:
 			break;
 		}
+#if defined( PSVITA )
+		{
+			static int _v57_d3df = 0;
+			if ( _v57_d3df < 64 )
+			{
+				_v57_d3df++;
+				char _mbuf[512];
+				sceClibSnprintf( _mbuf, sizeof(_mbuf),
+					"[VITA_D3DF] %dx%dx%d imgFmt=%d d3dFmt=0x%X levels=%d flags=0x%X label=%s hr=0x%08X\n",
+					width, height, nDepth, (int)dstFormat, (unsigned)d3dFormat, numLevels,
+					nCreationFlags, debugLabel ? debugLabel : "(null)", (unsigned)hr );
+				vita_log_write(_mbuf);
+			}
+		}
+#endif
 		return 0;
 	}
 
@@ -366,6 +406,25 @@ IDirect3DBaseTexture* CreateD3DTexture( int width, int height, int nDepth,
 #endif
 
 	++s_TextureCount;
+
+#if defined( PSVITA )
+	// v57 probe (out): did CreateTexture succeed and what format actually got
+	// created? If pBaseTexture==NULL here, the world texture path died inside
+	// the D3D abstraction (FAILED hr) — the killer is NOT vitaGL.
+	{
+		static int _v57_d3do = 0;
+		if ( _v57_d3do < 192 )
+		{
+			_v57_d3do++;
+			char _mbuf[512];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_D3DO] #%d %dx%dx%d imgFmt=%d d3dFmt=0x%X -> %s\n",
+				_v57_d3do, width, height, nDepth, (int)dstFormat, (unsigned)d3dFormat,
+				pBaseTexture ? "OK" : "FAIL(NULL)" );
+			vita_log_write(_mbuf);
+		}
+	}
+#endif
 
 	return pBaseTexture;
 }
@@ -592,7 +651,14 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 		return;
 
 #ifdef PSVITA
-	printf( "[VITA_STEP] BlitSurfaceBits: after GetSurfaceFromTexture, pTextureLevel=%p\n", pTextureLevel );
+	{
+		char _mbuf[256];
+		sceClibSnprintf( _mbuf, sizeof(_mbuf),
+			"[VITA_UNLOCK] v72 BlitSurfaceBits entry lvl=%d face=%d tex=%p w=%d h=%d srcFmt=%d\n",
+			info.m_nLevel, info.m_CubeFaceID, info.m_pTexture,
+			info.m_nWidth, info.m_nHeight, info.m_SrcFormat );
+		vita_log_write(_mbuf);
+	}
 #endif
 
 	RECT			srcRect;
@@ -760,22 +826,33 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - ConvertImageFormat", __FUNCTION__ );
 
 #ifdef PSVITA
-		printf( "[VITA_STEP] BlitSurfaceBits: after LockRect, pTexture=%p pSrcData=%p srcFmt=%d nW=%d nH=%d\n",
-			info.m_pTexture, info.m_pSrcData, info.m_SrcFormat, info.m_nWidth, info.m_nHeight );
+	{
+		char _mbuf[256];
+		sceClibSnprintf( _mbuf, sizeof(_mbuf),
+			"[VITA_UNLOCK] v72 after LockRect pBits=%p pitch=%d pSrcData=%p srcFmt=%d nW=%d nH=%d\n",
+			lockedRect.pBits, lockedRect.Pitch, info.m_pSrcData,
+			info.m_SrcFormat, info.m_nWidth, info.m_nHeight );
+		vita_log_write(_mbuf);
+	}
 #endif
 
 		// garymcthack : need to make a recording command for this.
 		ImageFormat dstFormat = GetImageFormat( info.m_pTexture );
 
 #ifdef PSVITA
-		printf( "[VITA_STEP] BlitSurfaceBits: dstFormat=%d, calling ConvertImageFormat\n", dstFormat );
+	{
+		char _mbuf[256];
+		sceClibSnprintf( _mbuf, sizeof(_mbuf),
+			"[VITA_UNLOCK] v72 dstFormat=%d calling ConvertImageFormat\n", (int)dstFormat );
+		vita_log_write(_mbuf);
+	}
 #endif
 
 		unsigned char *pImage = (unsigned char *)lockedRect.pBits;
 #ifdef PSVITA
 		if ( !info.m_pSrcData )
 		{
-			printf( "[VITA_STEP] BlitSurfaceBits: WARNING pSrcData is NULL, skipping ConvertImageFormat\n" );
+			vita_log_write("[VITA_UNLOCK] v72 WARNING pSrcData is NULL, skipping ConvertImageFormat\n");
 		}
 		else
 #endif
@@ -783,7 +860,7 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 #ifdef PSVITA
 		ImageLoader::ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 						pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
-		printf( "[VITA_CONVERT] AFTER ConvertImageFormat return (in BlitSurfaceBits)\n" );
+		vita_log_write("[VITA_UNLOCK] v72 AFTER ConvertImageFormat return (in BlitSurfaceBits)\n");
 #else
 			ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 							pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
@@ -803,14 +880,33 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 	{
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - UnlockRect", __FUNCTION__ );
 
-#ifndef PSVITA
-		if ( FAILED( pTextureLevel->UnlockRect() ) ) 
+#ifdef PSVITA
+		{
+			char _mbuf[256];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_UNLOCK] v72 BlitSurfaceBits calling UnlockRect lvl=%d face=%d tex=%p\n",
+				info.m_nLevel, info.m_CubeFaceID, info.m_pTexture );
+			vita_log_write(_mbuf);
+		}
+#endif
+
+		HRESULT unlockHr = pTextureLevel->UnlockRect();
+
+#ifdef PSVITA
+		{
+			char _mbuf[256];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_UNLOCK] v72 UnlockRect returned hr=0x%08X\n", (unsigned)unlockHr );
+			vita_log_write(_mbuf);
+		}
+#endif
+
+		if ( FAILED( unlockHr ) ) 
 		{
 			Warning( "CShaderAPIDX8::BlitTextureBits: couldn't unlock texture rect\n" );
 			pTextureLevel->Release();
 			return;
 		}
-#endif
 	}
 
 	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - pTextureLevel->Release", __FUNCTION__ );

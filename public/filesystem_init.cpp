@@ -21,6 +21,9 @@
 #define _chdir chdir
 #define _access access
 #endif
+#ifdef PSVITA
+extern "C" void vita_log_write(const char *msg);
+#endif
 #include <stdio.h>
 #include <sys/stat.h>
 #include "tier1/strtools.h"
@@ -561,6 +564,14 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 
 	Msg("filesystem BaseDir: %s\n", baseDir);
 
+#if defined( PSVITA )
+	{
+		char _vbuf[512];
+		V_snprintf(_vbuf, sizeof(_vbuf), "[VITA_PATH] FileSystem_LoadSearchPaths: baseDir='%s' mDirectoryName='%s'", baseDir, initInfo.m_pDirectoryName);
+		vita_log_write(_vbuf);
+	}
+#endif
+
 	// The MOD directory is always the one that contains gameinfo.txt
 	Q_strncpy( initInfo.m_ModPath, initInfo.m_pDirectoryName, sizeof( initInfo.m_ModPath ) );
 
@@ -635,6 +646,15 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 		if ( !V_RemoveDotSlashes( szAbsSearchPath ) )
 			Error( "FileSystem_AddLoadedSearchPath - Can't resolve pathname for '%s'", szAbsSearchPath );
 		V_StripTrailingSlash( szAbsSearchPath );
+
+#if defined( PSVITA )
+		{
+			char _vbuf[512];
+			V_snprintf(_vbuf, sizeof(_vbuf), "[VITA_PATH] LoadSearchPaths: raw='%s' resolved='%s' baseDir='%s' pathIDs='%s'",
+				pLocation, szAbsSearchPath, pszBaseDir, pCur->GetName());
+			vita_log_write(_vbuf);
+		}
+#endif
 
 		// Don't bother doing any wildcard expansion unless it has wildcards.  This avoids the weird
 		// thing with xxx_dir.vpk files being referred to simply as xxx.vpk.

@@ -6,6 +6,22 @@
 
 #include "pch_materialsystem.h"
 
+#if defined(PSVITA)
+extern "C" void vita_log_write(const char *msg);
+extern "C" int sceClibSnprintf(char *buf, unsigned int n, const char *fmt, ...);
+
+// v95: Saved lightmap pixel data (byte-swapped RGBA→ABGR) for DIP-time memcpy
+// to GPU-visible texture memory. Avoids TexUnlock path (stale handles → pTex=NULL).
+#define V95_MAX_LIGHTMAPS 3
+extern "C" {
+    uint8_t *g_v95_lm_data[V95_MAX_LIGHTMAPS] = {NULL, NULL, NULL};
+    uint32_t g_v95_lm_pitch[V95_MAX_LIGHTMAPS] = {0, 0, 0};
+    int g_v95_lm_w[V95_MAX_LIGHTMAPS] = {0, 0, 0};
+    int g_v95_lm_h[V95_MAX_LIGHTMAPS] = {0, 0, 0};
+    int g_v95_lm_dirty[V95_MAX_LIGHTMAPS] = {0, 0, 0};
+}
+#endif
+
 #define MATSYS_INTERNAL
 
 #include "cmatlightmaps.h"
@@ -283,6 +299,13 @@ void CMatLightmaps::BeginLightmapAllocation()
 	SetCurrentMaterialInternal(0);
 	m_currentWhiteLightmapMaterial = 0;
 	m_numSortIDs = 0;
+#if defined(PSVITA)
+	{
+		char _b[192];
+		sceClibSnprintf(_b, sizeof(_b), "[VITA] BeginLightmapAllocation: m_numSortIDs reset to 0\n");
+		vita_log_write(_b);
+	}
+#endif
 
 	// need to set the min and max sorting id number for each material to 
 	// a default value that basically means that it hasn't been used yet.
@@ -448,7 +471,13 @@ void CMatLightmaps::AllocateLightmapTexture( int lightmap )
 	case HDR_TYPE_NONE:
 #if !defined( _X360 )
 		imageFormat = IMAGE_FORMAT_RGBA8888;
+		// v81: TEXTURE_CREATE_SRGB REMOVED on PSVITA — the SRGB8_ALPHA8 internal
+		// format (0x8c43) makes vitaGL's glTexSubImage2D return GL_INVALID_ENUM
+		// (0x500), so lightmap uploads (WriteTexels) silently fail and every
+		// lightmap page stays InitLightmapBits-black. Plain RGBA8 uploads fine.
+#if !defined( PSVITA )
 		flags |= TEXTURE_CREATE_SRGB;
+#endif
 #else
 		imageFormat = IMAGE_FORMAT_LINEAR_RGBA8888;
 #endif
@@ -611,6 +640,24 @@ void CMatLightmaps::InitLightmapBits( int lightmap )
 	if ( !g_pShaderAPI->TexLock( 0, 0, 0, 0, width, height, writer ) )
 		return;
 
+#if defined(PSVITA)
+	// [VITA_LIGHT2] v77: InitLightmapBits fills with (0,0,0) black (release) or
+	// white (float). Log the format + first pixel so we know the lightmap page's
+	// initialized state before UpdateLightmap overwrites it.
+	{
+		static int _v77_ilb_probe = 0;
+		if (_v77_ilb_probe < 8) {
+			_v77_ilb_probe++;
+			char _lb[160];
+			sceClibSnprintf(_lb, sizeof(_lb),
+				"[VITA_LIGHT2] InitLightmapBits lightmap=%d w=%d h=%d floatFmt=%d pageHandle=%u",
+				lightmap, width, height, writer.IsUsingFloatFormat() ? 1 : 0,
+				(unsigned)m_LightmapPageTextureHandles[lightmap]);
+			vita_log_write(_lb);
+		}
+	}
+#endif
+
 	// Debug mode, make em green checkerboard
 	if ( writer.IsUsingFloatFormat() )
 	{
@@ -668,6 +715,12 @@ bool CMatLightmaps::LockLightmap( int lightmap )
 	VPROF_INCREMENT_COUNTER( "lightmap fullpage texlock", 1 );
 	if( m_nLockedLightmap != -1 )
 	{
+#if defined(PSVITA)
+		// v86: Re-set ModifyTexture before unlocking the previous lightmap page.
+		// Same issue as EndUpdateLightmaps — other code may have overwritten
+		// m_ModifyTextureHandle between our LockLightmap and now.
+		g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[m_nLockedLightmap] );
+#endif
 		g_pShaderAPI->TexUnlock();
 	}
 	g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[lightmap] );
@@ -1576,6 +1629,25 @@ void CMatLightmaps::LightmapBitsToPixelWriter_LDR( float* pFloatImage, int pLigh
 {
 	// non-HDR lightmap processing
 	float *pSrc = pFloatImage;
+#if defined(PSVITA)
+	// v100: log first-pixel conversion result inside LDR path
+	{
+		static int _v100_ldr = 0;
+		if (_v100_ldr < 8) {
+			_v100_ldr++;
+			unsigned char _tc[4];
+			ColorSpace::LinearToLightmap(_tc, pSrc);
+			_tc[3] = RoundFloatToByte(pSrc[3] * 255.0f);
+			char _lb[384];
+			sceClibSnprintf(_lb, sizeof(_lb),
+				"[V100_LDR] px0 in=%.6f,%.6f,%.6f,%.6f out=%u,%u,%u,%u lut0=%.6f lut256=%.6f",
+				pSrc[0], pSrc[1], pSrc[2], pSrc[3],
+				(unsigned)_tc[0], (unsigned)_tc[1], (unsigned)_tc[2], (unsigned)_tc[3],
+				g_LinearToVertex[0], g_LinearToVertex[256]);
+			vita_log_write(_lb);
+		}
+	}
+#endif
 	for( int t = 0; t < pLightmapSize[1]; ++t )
 	{
 		m_LightmapPixelWriter.Seek( pOffsetIntoLightmapPage[0], pOffsetIntoLightmapPage[1] + t );
@@ -1917,6 +1989,14 @@ void CMatLightmaps::EndUpdateLightmaps( void )
 	Assert( m_nUpdatingLightmapsStackDepth >= 0 );
 	if( m_nUpdatingLightmapsStackDepth <= 0 && m_nLockedLightmap != -1 )
 	{
+#if defined(PSVITA)
+		// v86: Re-set ModifyTexture before TexUnlock. Between LockLightmap and
+		// EndUpdateLightmaps, other engine code calls ModifyTexture for different
+		// textures, overwriting m_ModifyTextureHandle. TexUnlock's PSVITA guard
+		// (if !pTex return) then silently drops the unlock → WriteTexels never
+		// fires → lightmap data stays black on GPU.
+		g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[m_nLockedLightmap] );
+#endif
 		g_pShaderAPI->TexUnlock();
 		m_nLockedLightmap = -1;
 	}
@@ -1948,11 +2028,52 @@ int CMatLightmaps::AllocateDynamicLightmap( int lightmapSize[2], int *pOutOffset
 // Updates the lightmap
 //-----------------------------------------------------------------------------
 void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
-									  int offsetIntoLightmapPage[2], 
-									  float *pFloatImage, float *pFloatImageBump1,
-									  float *pFloatImageBump2, float *pFloatImageBump3 )
+									int offsetIntoLightmapPage[2], 
+									float *pFloatImage, float *pFloatImageBump1,
+									float *pFloatImageBump2, float *pFloatImageBump3 )
 {
 	VPROF( "CMatRenderContext::UpdateLightmap" );
+
+#if defined(PSVITA)
+	// [VITA_LIGHT] v77: does the engine ACTUALLY push lightmap data? InitLightmapBits
+	// writes (0,0,0) black in release, so the world stays dark unless UpdateLightmap
+	// runs with real pixel data. Sum the first texels of pFloatImage to see if the
+	// data is nonzero (real light) or zero (dead lightmap path).
+	{
+		static int _v77_lm_probe = 0;
+		if (_v77_lm_probe < 64) {
+			_v77_lm_probe++;
+			double _sum = 0.0;
+			int _n = (lightmapSize[0] > 0 && lightmapSize[1] > 0) ? lightmapSize[0] * lightmapSize[1] : 0;
+			if (_n > 64) _n = 64;
+			for (int _i = 0; _i < _n && pFloatImage; _i++)
+				_sum += (double)pFloatImage[_i];
+			double _sumb = 0.0;
+			for (int _i = 0; _i < _n && pFloatImageBump1; _i++)
+				_sumb += (double)pFloatImageBump1[_i];
+			char _lb[192];
+			sceClibSnprintf(_lb, sizeof(_lb),
+				"[VITA_LIGHT] UpdateLightmap page=%d size=%dx%d off=%d,%d first64sum=%f bump1sum=%f img=%p",
+				lightmapPageID, lightmapSize[0], lightmapSize[1],
+				offsetIntoLightmapPage[0], offsetIntoLightmapPage[1], _sum, _sumb, (void *)pFloatImage);
+			vita_log_write(_lb);
+		}
+		// [VITA_LIGHT_TOTAL] v79: cumulative UpdateLightmap call counter. Log a
+		// milestone every 64 calls so the log shows the SCALE of the lightmap
+		// push stream (v77's cap=64 ended while the stream was still flowing).
+		{
+			static int _v79_lm_total = 0;
+			_v79_lm_total++;
+			if ((_v79_lm_total % 64) == 0) {
+				char _lt[128];
+				sceClibSnprintf(_lt, sizeof(_lt),
+					"[VITA_LIGHT_TOTAL] UpdateLightmap cumulative calls=%d\n", _v79_lm_total);
+				vita_log_write(_lt);
+			}
+		}
+	}
+#endif
+
 
 	bool hasBump = false;
 	int uSize = 1;
@@ -1996,6 +2117,22 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 		VPROF_( "Locking lightmaps", 2, VPROF_BUDGETGROUP_DLIGHT_RENDERING, false, 0 ); // vprof scope
 
 		bLockSubRect = m_nUpdatingLightmapsStackDepth <= 0 && !bDynamic;
+#if defined(PSVITA)
+		// v88 diagnostic: log the EXACT lock path taken, stack depth, and TexLock result
+		{
+			static int _v88_probe = 0;
+			if (_v88_probe < 8) {
+				_v88_probe++;
+				char _vb[256];
+				sceClibSnprintf(_vb, sizeof(_vb),
+					"[V88_LOCK] page=%d bLockSubRect=%d stack=%d dynamic=%d nLocked=%d handle=%u",
+					lightmapPageID, (int)bLockSubRect, m_nUpdatingLightmapsStackDepth,
+					(int)bDynamic, m_nLockedLightmap,
+					(unsigned)m_LightmapPageTextureHandles[lightmapPageID]);
+				vita_log_write(_vb);
+			}
+		}
+#endif
 		if( bLockSubRect )
 		{
 			VPROF_INCREMENT_COUNTER( "lightmap subrect texlock", 1 );
@@ -2003,8 +2140,36 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 			if (!g_pShaderAPI->TexLock( 0, 0, offsetIntoLightmapPage[0], offsetIntoLightmapPage[1],
 				lightmapSize[0] * uSize, lightmapSize[1], m_LightmapPixelWriter ))
 			{
+#if defined(PSVITA)
+				{
+					static int _v88_tl_fail = 0;
+					if (_v88_tl_fail < 8) {
+						_v88_tl_fail++;
+						char _tf[192];
+						sceClibSnprintf(_tf, sizeof(_tf),
+							"[V88_LOCK] page=%d TexLock FAILED offset=%d,%d size=%dx%d",
+							lightmapPageID, offsetIntoLightmapPage[0], offsetIntoLightmapPage[1],
+							lightmapSize[0] * uSize, lightmapSize[1]);
+						vita_log_write(_tf);
+					}
+				}
+#endif
 				return;
 			}
+#if defined(PSVITA)
+			{
+				static int _v88_tl_ok = 0;
+				if (_v88_tl_ok < 8) {
+					_v88_tl_ok++;
+					char _tk[192];
+					sceClibSnprintf(_tk, sizeof(_tk),
+						"[V88_LOCK] page=%d TexLock OK offset=%d,%d size=%dx%d",
+						lightmapPageID, offsetIntoLightmapPage[0], offsetIntoLightmapPage[1],
+						lightmapSize[0] * uSize, lightmapSize[1]);
+					vita_log_write(_tk);
+				}
+			}
+#endif
 		}
 		else if( lightmapPageID != m_nLockedLightmap )
 		{
@@ -2021,6 +2186,32 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 	{
 		// account for the part spent in math:
 		VPROF_( "LightmapBitsToPixelWriter", 2, VPROF_BUDGETGROUP_DLIGHT_RENDERING, false, 0 );
+#if defined(PSVITA)
+		// v100: log conversion inputs BEFORE the switch to find why output is all-zero
+		{
+			static int _v100_probe = 0;
+			if (_v100_probe < 16) {
+				_v100_probe++;
+				int _ht = (int)HardwareConfig()->GetHDRType();
+				float _lut0 = g_LinearToVertex[0];
+				float _lut128 = g_LinearToVertex[128];
+				float _lut256 = g_LinearToVertex[256];
+				float _lut512 = g_LinearToVertex[512];
+				char _vb[512];
+				sceClibSnprintf(_vb, sizeof(_vb),
+					"[V100_CONV] page=%d hdrType=%d hasBump=%d bLock=%d "
+					"size=%dx%d off=%d,%d "
+					"pImg[0]=%.6f pImg[1]=%.6f pImg[2]=%.6f pImg[3]=%.6f "
+					"lut[0]=%.6f lut[128]=%.6f lut[256]=%.6f lut[512]=%.6f",
+					lightmapPageID, _ht, (int)hasBump, (int)bLockSubRect,
+					lightmapSize[0], lightmapSize[1],
+					offsetIntoLightmapPage[0], offsetIntoLightmapPage[1],
+					pFloatImage[0], pFloatImage[1], pFloatImage[2], pFloatImage[3],
+					_lut0, _lut128, _lut256, _lut512);
+				vita_log_write(_vb);
+			}
+		}
+#endif
 		if ( hasBump )
 		{
 			switch( HardwareConfig()->GetHDRType() )
@@ -2062,9 +2253,145 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 		}
 	}
 
+#if defined(PSVITA)
+	// v99: Post-conversion readback — verify conversion wrote correct data at offset position
+	{
+		static int _v99_post = 0;
+		if (_v99_post < 16) {
+			_v99_post++;
+			void *px = m_LightmapPixelWriter.GetPixelMemory();
+			int pw = m_pLightmapPages[lightmapPageID].m_Width;
+			int ph = m_pLightmapPages[lightmapPageID].m_Height;
+			uint32_t bpx = m_LightmapPixelWriter.GetPixelSize();
+			if (px && bpx > 0 && pw > 0 && ph > 0) {
+				uint32_t str = (uint32_t)pw * bpx;
+				int off0 = offsetIntoLightmapPage[0];
+				int off1 = offsetIntoLightmapPage[1];
+				uint8_t *base = (uint8_t *)px;
+				uint8_t *at_off = base + off1 * str + off0 * bpx;
+				char buf[256];
+				sceClibSnprintf(buf, sizeof(buf),
+					"[V99] POST lm%d off=%d,%d sz=%d,%d bpx=%u str=%u"
+					" base0=%02X%02X%02X%02X%02X%02X%02X%02X"
+					" at_off=%02X%02X%02X%02X%02X%02X%02X%02X",
+					lightmapPageID, off0, off1, pw, ph,
+					(unsigned)bpx, (unsigned)str,
+					base[0], base[1], base[2], base[3],
+					base[4], base[5], base[6], base[7],
+					at_off[0], at_off[1], at_off[2], at_off[3],
+					at_off[4], at_off[5], at_off[6], at_off[7]);
+				vita_log_write(buf);
+			}
+		}
+	}
+	// v99: Save lightmap pixels (byte-swapped RGBA→ABGR) for DIP-time memcpy.
+	// We malloc our own buffer so engine freeing/unlocking doesn't kill our data.
+	{
+		void *pixelData = m_LightmapPixelWriter.GetPixelMemory();
+		int pw = m_pLightmapPages[lightmapPageID].m_Width;
+		int ph = m_pLightmapPages[lightmapPageID].m_Height;
+		if (pixelData && lightmapPageID >= 0 && lightmapPageID < V95_MAX_LIGHTMAPS
+			&& pw > 0 && ph > 0) {
+			uint32_t pitch = (uint32_t)pw * 4;
+			uint32_t size = pitch * ph;
+			if (g_v95_lm_data[lightmapPageID] == NULL
+				|| g_v95_lm_w[lightmapPageID] != pw
+				|| g_v95_lm_h[lightmapPageID] != ph) {
+				if (g_v95_lm_data[lightmapPageID]) free(g_v95_lm_data[lightmapPageID]);
+				g_v95_lm_data[lightmapPageID] = (uint8_t *)malloc(size);
+			}
+			if (g_v95_lm_data[lightmapPageID]) {
+				uint8_t *src = (uint8_t *)pixelData;
+				uint8_t *dst = g_v95_lm_data[lightmapPageID];
+				// Byte-swap RGBA→ABGR: vitaGL write_rgba8888 does A|B<<8|G<<16|R<<24
+				for (uint32_t i = 0; i < size; i += 4) {
+					dst[i+0] = src[i+3]; // A
+					dst[i+1] = src[i+2]; // B
+					dst[i+2] = src[i+1]; // G
+					dst[i+3] = src[i+0]; // R
+				}
+				g_v95_lm_w[lightmapPageID] = pw;
+				g_v95_lm_h[lightmapPageID] = ph;
+				g_v95_lm_pitch[lightmapPageID] = pitch;
+				g_v95_lm_dirty[lightmapPageID] = 1;
+				// [V99] save-side diagnostic (fresh counters, reads at actual offset)
+				{
+					static int _v99_sv[3] = {0,0,0};
+					if (lightmapPageID < 3 && _v99_sv[lightmapPageID] < 12) {
+						_v99_sv[lightmapPageID]++;
+						int _off0 = offsetIntoLightmapPage[0];
+						int _off1 = offsetIntoLightmapPage[1];
+						uint8_t *_off_ptr = src + (_off1 * pitch + _off0 * 4);
+						// Scan entire subrect for non-zero bytes
+						int _total = lightmapSize[0] * 4 * lightmapSize[1];
+						int _nonzero = 0;
+						for (int _b = 0; _b < _total; _b++) {
+							if (_off_ptr[_b] != 0) _nonzero++;
+						}
+						char _v99_buf[280];
+						sceClibSnprintf(_v99_buf, sizeof(_v99_buf),
+							"[V99] SAVE lm%d bLock=%d off=%d,%d sz=%d,%d pitch=%u"
+							" nz=%d/%d"
+							" at_off=%02X%02X%02X%02X%02X%02X%02X%02X"
+							" base0=%02X%02X%02X%02X%02X%02X%02X%02X",
+							lightmapPageID, bLockSubRect, _off0, _off1,
+							lightmapSize[0], lightmapSize[1], (unsigned)pitch,
+							_nonzero, _total,
+							_off_ptr[0], _off_ptr[1], _off_ptr[2], _off_ptr[3],
+							_off_ptr[4], _off_ptr[5], _off_ptr[6], _off_ptr[7],
+							src[0], src[1], src[2], src[3],
+							src[4], src[5], src[6], src[7]);
+						vita_log_write(_v99_buf);
+					}
+				}
+			} else {
+				static int _v99_mf = 0;
+				if (_v99_mf < 3) {
+					_v99_mf++;
+					char _v99_buf[128];
+					sceClibSnprintf(_v99_buf, sizeof(_v99_buf),
+						"[V99] MALLOC FAIL lm%d %dx%d sz=%u",
+						lightmapPageID, pw, ph, (unsigned)size);
+					vita_log_write(_v99_buf);
+				}
+			}
+		} else {
+			static int _v99_gf = 0;
+			if (_v99_gf < 4) {
+				_v99_gf++;
+				char _v99_buf[128];
+				sceClibSnprintf(_v99_buf, sizeof(_v99_buf),
+					"[V99] GUARD FAIL px=%p pg=%d pw=%d ph=%d",
+					pixelData, lightmapPageID, pw, ph);
+				vita_log_write(_v99_buf);
+			}
+		}
+	}
+#endif
+
 	if( bLockSubRect )
 	{
 		VPROF_( "Unlocking Lightmaps", 2, VPROF_BUDGETGROUP_DLIGHT_RENDERING, false, 0 );
+#if defined(PSVITA)
+		// v87: Re-set ModifyTexture before EVERY TexUnlock. Between our
+		// ModifyTexture+TexLock and this TexUnlock, the rendering loop or
+		// queue flush may call ModifyTexture for other textures, overwriting
+		// m_ModifyTextureHandle. TexUnlock's PSVITA guard (if !pTex return)
+		// then silently drops the unlock → WriteTexels never fires → lightmap
+		// data stays black on GPU.
+		g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[lightmapPageID] );
+		{
+			static int _v88_ul = 0;
+			if (_v88_ul < 8) {
+				_v88_ul++;
+				char _ul[192];
+				sceClibSnprintf(_ul, sizeof(_ul),
+					"[V88_LOCK] page=%d bLockSubRect=1 calling TexUnlock handle=%u",
+					lightmapPageID, (unsigned)m_LightmapPageTextureHandles[lightmapPageID]);
+				vita_log_write(_ul);
+			}
+		}
+#endif
 		g_pShaderAPI->TexUnlock();
 	}
 }
@@ -2074,6 +2401,20 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 //-----------------------------------------------------------------------------
 int	CMatLightmaps::GetNumSortIDs( void )
 {
+#if defined(PSVITA)
+	// Probe (Phase 1 Step 1c): surfaces get sortIDs 125-359 but m_numSortIDs is 0
+	// at CWorldRenderList::Init -> m_SortList empty -> draws=0 -> black screen.
+	{
+		static int s_gsiLogged = 0;
+		if (s_gsiLogged < 4) {
+			char _b[192];
+			sceClibSnprintf(_b, sizeof(_b), "[VITA] GetNumSortIDs() = %d state=%d\n",
+				m_numSortIDs, (int)m_eLightmapsState);
+			vita_log_write(_b);
+			s_gsiLogged++;
+		}
+	}
+#endif
 	return m_numSortIDs;
 }
 

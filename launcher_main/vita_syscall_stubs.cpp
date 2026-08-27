@@ -56,8 +56,10 @@ extern "C" void __wrap_exit( int status )
 
 // abort wrapper - catches abort() calls from all .o files,
 // then routes through our _Exit handler.
+extern "C" void vita_log_flush(void);
 extern "C" void __wrap_abort( void )
 {
+	vita_log_flush();
 	extern void _Exit(int);
 	_Exit(1);
 	while ( 1 )
@@ -107,6 +109,25 @@ extern "C" void _exit_r( struct _reent *r, int rc )
 	_Exit(rc);
 	while ( 1 )
 		;
+}
+
+// ---- taihen stubs (libSceShaccCgExt references these, we don't use extensions) ----
+
+extern "C" {
+
+typedef struct { int dummy; } tai_hook_t;
+typedef struct { int dummy; } tai_module_info_t;
+
+int taiGetModuleInfo(const char *name, tai_module_info_t *info) { (void)name; (void)info; return -1; }
+int taiHookFunctionOffsetForUser(tai_hook_t **p_hook, tai_module_info_t *info, unsigned int module_nid, unsigned int func_nid, unsigned int offset, const void *target_func, void **pp_original) {
+	(void)p_hook; (void)info; (void)module_nid; (void)func_nid; (void)offset; (void)target_func; (void)pp_original; return -1;
+}
+int taiHookRelease(tai_hook_t *hook, tai_module_info_t *info) { (void)hook; (void)info; return -1; }
+int taiInjectDataForUser(tai_module_info_t *info, unsigned int module_nid, unsigned int func_nid, unsigned int offset, const void *data, unsigned int size) {
+	(void)info; (void)module_nid; (void)func_nid; (void)offset; (void)data; (void)size; return -1;
+}
+int taiInjectRelease(tai_module_info_t *info) { (void)info; return -1; }
+
 }
 
 // ---- pthread wrappers (single-threaded Vita, all no-ops) ----

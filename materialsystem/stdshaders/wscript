@@ -150,6 +150,11 @@ def build(bld):
 
 	defines = []
 
+	# Exclude memoverride.cpp on Vita — vita_sbrk.cpp provides malloc/free via mspace
+	if bld.env.DEST_OS == 'vita':
+		source = [s for s in source if 'memoverride' not in s]
+		defines += ['NO_MALLOC_OVERRIDE']
+
 	libs = ['tier0','shaderlib','tier1','mathlib']
 
 	if bld.env.DEST_OS == 'android':
@@ -157,16 +162,29 @@ def build(bld):
 
 	install_path = bld.env.LIBDIR
 
-	bld.shlib(
-		source   = source,
-		target   = PROJECT_NAME,
-		name     = PROJECT_NAME,
-		features = 'c cxx',
-		includes = includes,
-		defines  = defines,
-		use      = libs,
-		install_path = install_path,
-		subsystem = bld.env.MSVC_SUBSYSTEM,
-		idx      = bld.get_taskgen_count()
-	)
+	if bld.env.DEST_OS == 'vita':
+		bld.stlib(
+			source   = source,
+			target   = PROJECT_NAME,
+			name     = PROJECT_NAME,
+			features = 'c cxx',
+			includes = includes,
+			defines  = defines,
+			use      = libs,
+			install_path = install_path,
+			idx      = bld.get_taskgen_count()
+		)
+	else:
+		bld.shlib(
+			source   = source,
+			target   = PROJECT_NAME,
+			name     = PROJECT_NAME,
+			features = 'c cxx',
+			includes = includes,
+			defines  = defines,
+			use      = libs,
+			install_path = install_path,
+			subsystem = bld.env.MSVC_SUBSYSTEM,
+			idx      = bld.get_taskgen_count()
+		)
 

@@ -1314,6 +1314,9 @@ void CShadowMgr::RemoveAllModelsFromShadow( ShadowHandle_t handle )
 //-----------------------------------------------------------------------------
 void CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance )
 {
+#ifdef PSVITA
+	return;
+#endif
 #ifndef SWDS
 	g_pStudioRender->ClearAllShadows();
 	if (instance != MODEL_INSTANCE_INVALID && r_shadows.GetInt() )
@@ -1352,6 +1355,9 @@ void CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance )
 
 bool CShadowMgr::ModelHasShadows( ModelInstanceHandle_t instance )
 {
+#ifdef PSVITA
+	return false;
+#endif
 	if ( instance != MODEL_INSTANCE_INVALID )
 	{
 		if ( m_ShadowsOnModels.FirstElement(instance) != m_ShadowsOnModels.InvalidIndex() )
@@ -3302,6 +3308,9 @@ TODO: do we even need to do the far plane?
 //---------------------------------------------------------------------------------------
 void CShadowMgr::SetFlashlightStencilMasks( bool bDoMasking )
 {
+#ifdef PSVITA
+	return;
+#endif
 	VPROF_BUDGET( "CShadowMgr::RenderFlashlights", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 
 	if ( IsX360() || r_flashlight_version2.GetInt() )
@@ -3409,6 +3418,9 @@ void CShadowMgr::SetFlashlightRenderState( ShadowHandle_t handle )
 //---------------------------------------------------------------------------------------
 void CShadowMgr::RenderFlashlights( bool bDoMasking, const VMatrix* pModelToWorld )
 {
+#ifdef PSVITA
+	return;
+#endif
 #ifndef SWDS
 	VPROF_BUDGET( "CShadowMgr::RenderFlashlights", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 
@@ -3564,6 +3576,9 @@ const FlashlightState_t &CShadowMgr::GetFlashlightState( ShadowHandle_t handle )
 
 void CShadowMgr::DrawFlashlightDecals( int sortGroup, bool bDoMasking )
 {
+#ifdef PSVITA
+	return;
+#endif
 	VPROF_BUDGET( "CShadowMgr::DrawFlashlightDecals", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 
 	if ( IsX360() || r_flashlight_version2.GetInt() )
@@ -3598,6 +3613,9 @@ void CShadowMgr::DrawFlashlightDecals( int sortGroup, bool bDoMasking )
 
 void CShadowMgr::DrawFlashlightDecalsOnDisplacements( int sortGroup, CDispInfo *visibleDisps[MAX_MAP_DISPINFO], int nVisibleDisps, bool bDoMasking )
 {
+#ifdef PSVITA
+	return;
+#endif
 	VPROF_BUDGET( "CShadowMgr::DrawFlashlightDecalsOnDisplacements", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 
 	if ( IsX360() || r_flashlight_version2.GetInt() )
@@ -3634,6 +3652,9 @@ void CShadowMgr::DrawFlashlightDecalsOnDisplacements( int sortGroup, CDispInfo *
 
 void CShadowMgr::DrawFlashlightDecalsOnSingleSurface( SurfaceHandle_t surfID, bool bDoMasking )
 {
+#ifdef PSVITA
+	return;
+#endif
 	VPROF_BUDGET( "CShadowMgr::DrawFlashlightDecalsOnSingleSurface", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 
 	if ( IsX360() || r_flashlight_version2.GetInt() )
@@ -3668,6 +3689,9 @@ void CShadowMgr::DrawFlashlightDecalsOnSingleSurface( SurfaceHandle_t surfID, bo
 
 void CShadowMgr::DrawFlashlightOverlays( int nSortGroup, bool bDoMasking )
 {
+#ifdef PSVITA
+	return;
+#endif
 	VPROF_BUDGET( "CShadowMgr::DrawFlashlightOverlays", VPROF_BUDGETGROUP_SHADOW_RENDERING );
 
 	if ( IsX360() || r_flashlight_version2.GetInt() )

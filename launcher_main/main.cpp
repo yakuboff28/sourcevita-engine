@@ -39,6 +39,10 @@
 
 extern "C" void vita_log_startup(void);
 extern "C" void vita_log_write(const char *msg);
+// v20 wait-state watchdog: polls the main game thread's status every ~1s and
+// logs every WAITING transition + duration (declared here at file scope:
+// GCC 15 rejects extern "C" at block scope).
+extern "C" void vita_watchdog_start(SceUID main_tid);
 
 static const int VITA_MAIN_STACK_SIZE = 1 * 1024 * 1024;
 
@@ -276,6 +280,10 @@ static void WaitForDebuggerConnect( int argc, char *argv[], int time )
 		sceClibSnprintf(msg, sizeof(msg), "[VITA] main: created thread %d, stack=%d\n", thid, VITA_MAIN_STACK_SIZE);
 		vita_log_write(msg);
 	}
+
+	// v20 wait-state watchdog: polls this thread's status every 1s and logs
+	// WAITING transitions + duration so we can name the 41s/105-min kernel waits.
+	vita_watchdog_start(thid);
 
 	int ret = sceKernelStartThread(thid, sizeof(ta), &ta);
 	if (ret < 0) {

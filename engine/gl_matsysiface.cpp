@@ -349,6 +349,15 @@ void MaterialSystem_RegisterLightmapSurfaces( void )
 		}
 	}
 	materials->EndLightmapAllocation();
+#if defined(PSVITA)
+	// Probe (Phase 1 Step 1c): how many sort IDs did registration produce?
+	{
+		char _b[192];
+		sceClibSnprintf(_b, sizeof(_b), "[VITA] RegisterLightmapSurfaces done, GetNumSortIDs=%d\n",
+			materials->GetNumSortIDs());
+		vita_log_write(_b);
+	}
+#endif
 }
 
 static void TestBumpSanity( SurfaceHandle_t surfID )
@@ -756,6 +765,21 @@ void BuildBrushModelVertexArray(worldbrushdata_t *pBrushData, SurfaceHandle_t su
 
 void CMSurfaceSortList::Init( int maxSortIDs, int minMaterialLists )
 {
+#if defined(PSVITA)
+	// Probe (Phase 1 Step 1c): maxSortIDs == materials->GetNumSortIDs(). If 0,
+	// AddSurfaceToTail drops every surface (m_groups empty) -> draws=0 -> black
+	// screen. This is the suspected render gate.
+	{
+		static int s_initLogged = 0;
+		if (s_initLogged < 4) {
+			char _b[192];
+			sceClibSnprintf(_b, sizeof(_b), "[VITA] SortList::Init maxSortIDs=%d minLists=%d\n",
+				maxSortIDs, minMaterialLists);
+			vita_log_write(_b);
+			s_initLogged++;
+		}
+	}
+#endif
 	m_list.RemoveAll();
 	m_list.EnsureCapacity(minMaterialLists);
 	m_maxSortIDs = maxSortIDs;
@@ -885,6 +909,31 @@ void CMSurfaceSortList::AddSurfaceToTail( msurface2_t *pSurface, int sortGroup, 
 {
 	Assert(sortGroup<MAX_MAT_SORT_GROUPS);
 	int index = groupOffset[sortGroup] + sortID;
+#if defined(PSVITA)
+	// Probe (Phase 1 Step 1c): count surface additions vs drops. If drops==adds,
+	// GetNumSortIDs()==0 -> sort lists empty -> no draws.
+	{
+		static int s_added = 0, s_dropped = 0;
+		if ( !m_groups.Base() || index >= m_groups.Count() )
+		{
+			if (s_dropped < 4) {
+				char _b[192];
+				sceClibSnprintf(_b, sizeof(_b), "[VITA] AddSurfaceToTail DROP idx=%d sortGrp=%d sortID=%d base=%p cnt=%d added=%d\n",
+					index, sortGroup, sortID, m_groups.Base(), m_groups.Count(), s_added);
+				vita_log_write(_b);
+			}
+			s_dropped++;
+			return;
+		}
+		if (s_added < 4) {
+			char _b[192];
+			sceClibSnprintf(_b, sizeof(_b), "[VITA] AddSurfaceToTail OK idx=%d sortGrp=%d sortID=%d cnt=%d\n",
+				index, sortGroup, sortID, m_groups.Count());
+			vita_log_write(_b);
+		}
+		s_added++;
+	}
+#endif
 	if ( !m_groups.Base() || index >= m_groups.Count() ) return;
 	surfacesortgroup_t *pGroup = &m_groups[index];
 #if defined(PSVITA)

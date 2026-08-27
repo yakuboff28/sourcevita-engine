@@ -31,6 +31,10 @@
 COpenGLEntryPoints *gGL = NULL;
 #endif
 
+#if defined( PSVITA )
+extern "C" void vita_log_write(const char *msg);
+#endif
+
 #define D3D_BATCH_PERF_ANALYSIS 0
 
 #if D3D_BATCH_PERF_ANALYSIS
@@ -2207,6 +2211,9 @@ const char *GetD3DErrorText( HRESULT hr )
 //-----------------------------------------------------------------------------
 IDirect3DDevice9* CShaderDeviceDx8::InvokeCreateDevice( void* hWnd, int nAdapter, DWORD deviceCreationFlags )
 {
+#if defined( PSVITA )
+	vita_log_write( "[VITA] InvokeCreateDevice: entered" );
+#endif
 	IDirect3DDevice9 *pD3DDevice = NULL;
 	D3DDEVTYPE devType = DX8_DEVTYPE;
 
@@ -2298,6 +2305,9 @@ IDirect3DDevice9* CShaderDeviceDx8::InvokeCreateDevice( void* hWnd, int nAdapter
 //-----------------------------------------------------------------------------
 bool CShaderDeviceDx8::CreateD3DDevice( void* pHWnd, int nAdapter, const ShaderDeviceInfo_t &info )
 {
+#if defined( PSVITA )
+	vita_log_write( "[VITA] CreateD3DDevice: entered" );
+#endif
 	Assert( info.m_nVersion == SHADER_DEVICE_INFO_VERSION );
 
 	MEM_ALLOC_CREDIT_( __FILE__ ": D3D Device" );
@@ -2312,7 +2322,12 @@ bool CShaderDeviceDx8::CreateD3DDevice( void* pHWnd, int nAdapter, const ShaderD
 	D3DCAPS caps;
 	HRESULT hr = D3D()->GetDeviceCaps( nAdapter, DX8_DEVTYPE, &caps );
 	if ( FAILED( hr ) )
+	{
+#if defined( PSVITA )
+		vita_log_write( "[VITA] CreateD3DDevice: GetDeviceCaps FAILED" );
+#endif
 		return false;
+	}
 
 	// Determine the adapter format
 	ShaderDisplayMode_t mode;
@@ -2334,7 +2349,12 @@ bool CShaderDeviceDx8::CreateD3DDevice( void* pHWnd, int nAdapter, const ShaderD
 	IDirect3DDevice9 *pD3DDevice = InvokeCreateDevice( pHWnd, nAdapter, deviceCreationFlags );
 
 	if ( !pD3DDevice )
+	{
+#if defined( PSVITA )
+		vita_log_write( "[VITA] CreateD3DDevice: InvokeCreateDevice returned NULL" );
+#endif
 		return false;
+	}
 
 	// Check to see if query is supported
 	DetectQuerySupport( pD3DDevice );
@@ -3471,7 +3491,9 @@ void CShaderDeviceDx8::Present()
 		}
 	}
 
+#ifndef PSVITA
 	MeshMgr()->DiscardVertexBuffers();
+#endif
 
 	if ( bInMainThread )
 	{

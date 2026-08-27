@@ -18,6 +18,11 @@
 #endif
 
 #include "materialsystem_global.h"
+#if defined( PSVITA )
+extern "C" void vita_log_write(const char *msg);
+extern "C" size_t vita_heap_max_free(void);
+#include <psp2/kernel/clib.h>
+#endif
 #include "shaderapi/ishaderapi.h"
 #include "itextureinternal.h"
 #include "utlsymbol.h"
@@ -3274,13 +3279,78 @@ IVTFTexture *CTexture::LoadTextureBitsFromFile( char *pCacheFileName, char **ppR
 
 		FileHandle_t fileHandle = FILESYSTEM_INVALID_HANDLE;
 
+#if defined( PSVITA )
+		// v58 probe: which branch kills file textures? GetFileHandle=false = VTF not found
+		// (path/VPK problem); SLoadTextureBitsFromFile=false = found but read/parse failed.
+		{
+			static int _v58_ltb = 0;
+			if ( _v58_ltb < 48 )
+			{
+				_v58_ltb++;
+				char _mbuf[512];
+				sceClibSnprintf( _mbuf, sizeof(_mbuf),
+					"[VITA_LTB] #%d name=%s streamingFail=%d\n",
+					_v58_ltb, pCacheFileName ? pCacheFileName : "(null)",
+					m_bStreamingFileReadFailed ? 1 : 0 );
+				vita_log_write( _mbuf );
+			}
+		}
+#endif
+
 		if ( !GetFileHandle( &fileHandle, pCacheFileName, ppResolvedFilename ) )
+		{
+#if defined( PSVITA )
+			{
+				static int _v58_ltbh = 0;
+				if ( _v58_ltbh < 48 )
+				{
+					_v58_ltbh++;
+					char _mbuf[512];
+					sceClibSnprintf( _mbuf, sizeof(_mbuf),
+						"[VITA_LTB] #%d GETFILE FAIL name=%s resolved=%s\n",
+						_v58_ltbh, pCacheFileName ? pCacheFileName : "(null)",
+						(ppResolvedFilename && *ppResolvedFilename) ? *ppResolvedFilename : "(null)" );
+					vita_log_write( _mbuf );
+				}
+			}
+#endif
 			return HandleFileLoadFailedTexture( pVTFTexture );
+		}
+
+#if defined( PSVITA )
+		{
+			static int _v58_ltbs = 0;
+			if ( _v58_ltbs < 48 )
+			{
+				_v58_ltbs++;
+				char _mbuf[512];
+				sceClibSnprintf( _mbuf, sizeof(_mbuf),
+					"[VITA_LTB] #%d GOTFILE name=%s size=%d\n",
+					_v58_ltbs, pCacheFileName ? pCacheFileName : "(null)",
+					(int)g_pFullFileSystem->Size( fileHandle ) );
+				vita_log_write( _mbuf );
+			}
+		}
+#endif
 
 		TextureLODControlSettings_t settings = m_cachedFileLodSettings;
 		if ( !SLoadTextureBitsFromFile( &pVTFTexture, fileHandle, m_nFlags | nPreserveFlags, &settings, m_nDesiredDimensionLimit, &m_nStreamingMips, GetName(), pCacheFileName, &m_dimsMapping, &m_dimsActual, &m_dimsAllocated, &stripFlags ) )
 		{
 			g_pFullFileSystem->Close( fileHandle );
+#if defined( PSVITA )
+			{
+				static int _v58_ltbf = 0;
+				if ( _v58_ltbf < 48 )
+				{
+					_v58_ltbf++;
+					char _mbuf[512];
+					sceClibSnprintf( _mbuf, sizeof(_mbuf),
+						"[VITA_LTB] #%d SLOAD FAIL name=%s\n",
+						_v58_ltbf, pCacheFileName ? pCacheFileName : "(null)" );
+					vita_log_write( _mbuf );
+				}
+			}
+#endif
 			return HandleFileLoadFailedTexture( pVTFTexture );
 		}
 
@@ -4206,6 +4276,28 @@ bool SLoadTextureBitsFromFile( IVTFTexture **ppOutVtfTexture, FileHandle_t hFile
 		// header provides info to avoid reading the entire file
 		int nBytesOptimalRead = GetOptimalReadBuffer( &buf, hFile, nHeaderSize );
 		int nBytesRead = g_pFullFileSystem->ReadEx( buf.Base(), nBytesOptimalRead, Min( nHeaderSize, ( int ) g_pFullFileSystem->Size( hFile ) ), hFile ); // only read as much as the file has
+#if defined( PSVITA )
+		{
+			static int _v63_hdr = 0;
+			if ( _v63_hdr < 48 )
+			{
+				_v63_hdr++;
+				int _r = nBytesRead;
+				VTFFileBaseHeader_t _bh;
+				memset( &_bh, 0, sizeof(_bh) );
+				if ( _r >= (int)sizeof(VTFFileBaseHeader_t) )
+					memcpy( &_bh, buf.Base(), sizeof(VTFFileBaseHeader_t) );
+				char _b[384];
+				sceClibSnprintf( _b, sizeof(_b),
+					"[VITA_HDR] %s rawRead=%d req=%d magic=%c%c%c%c ver=%d.%d hdrSize=%d size=%d\n",
+					pName ? pName : "(null)", _r, nHeaderSize,
+					_bh.fileTypeString[0], _bh.fileTypeString[1], _bh.fileTypeString[2], _bh.fileTypeString[3],
+					_bh.version[0], _bh.version[1], _bh.headerSize,
+					(int)g_pFullFileSystem->Size( hFile ) );
+				vita_log_write( _b );
+			}
+		}
+#endif
 		buf.SeekPut( CUtlBuffer::SEEK_HEAD, nBytesRead );
 		nBytesRead = nHeaderSize = ( ( VTFFileBaseHeader_t * ) buf.Base() )->headerSize;
 		g_pFullFileSystem->Seek( hFile, nHeaderSize, FILESYSTEM_SEEK_HEAD );
@@ -4215,6 +4307,50 @@ bool SLoadTextureBitsFromFile( IVTFTexture **ppOutVtfTexture, FileHandle_t hFile
 	// need the header first to determine remainder of data
 	if ( !( *ppOutVtfTexture )->Unserialize( buf, true ) )
 	{
+#if defined( PSVITA )
+		{
+			static int _v63_hf = 0;
+			if ( _v63_hf < 48 )
+			{
+				_v63_hf++;
+				int _put = buf.TellPut();
+				char _b[320];
+				sceClibSnprintf( _b, sizeof(_b), "[VITA_HDR] %s HEADER-UNSERIALIZE FAIL bufSize=%d put=%d heap=%dKB\n",
+					pName ? pName : "(null)", buf.Size(), _put, vita_heap_max_free()/1024 );
+				vita_log_write( _b );
+				unsigned char *_raw = (unsigned char*)buf.Base();
+				int _hex = _put < 80 ? _put : 80;
+				int _row;
+				for ( _row = 0; _row < _hex; _row += 16 )
+				{
+					int _n = _hex - _row; if ( _n > 16 ) _n = 16;
+					char _h[96]; _h[0] = 0;
+					char _t[8]; _t[0] = 0;
+					int _i;
+					for ( _i = 0; _i < 16; _i++ )
+					{
+						if ( _i < _n )
+							sceClibSnprintf( _t, sizeof(_t), "%02X ", _raw[_row+_i] );
+						else
+							sceClibSnprintf( _t, sizeof(_t), "   " );
+						strncat( _h, _t, sizeof(_h) - strlen(_h) - 1 );
+					}
+					char _b2[128];
+					sceClibSnprintf( _b2, sizeof(_b2), "[VITA_HDR] %s HEXD %02X: %s\n", pName ? pName : "(null)", _row, _h );
+					vita_log_write( _b2 );
+				}
+				if ( _put >= 76 )
+				{
+					unsigned int _f48, _f52, _f56, _nr64, _nr68, _nr72;
+					memcpy( &_f48, _raw+48, 4 ); memcpy( &_f52, _raw+52, 4 ); memcpy( &_f56, _raw+56, 4 );
+					memcpy( &_nr64, _raw+64, 4 ); memcpy( &_nr68, _raw+68, 4 ); memcpy( &_nr72, _raw+72, 4 );
+					sceClibSnprintf( _b, sizeof(_b), "[VITA_HDR] %s DECODE f48=%u f52=%u f56=%u nr64=%u nr68=%u nr72=%u\n",
+						pName ? pName : "(null)", _f48, _f52, _f56, _nr64, _nr68, _nr72 );
+					vita_log_write( _b );
+				}
+			}
+		}
+#endif
 		Warning( "Error reading texture header \"%s\"\n", pCacheFileName );
 		return false;
 	}
@@ -4266,6 +4402,22 @@ bool SLoadTextureBitsFromFile( IVTFTexture **ppOutVtfTexture, FileHandle_t hFile
 
 	if ( !bRetVal )
 	{
+#if defined( PSVITA )
+		{
+			static int _v63_df = 0;
+			if ( _v63_df < 48 )
+			{
+				_v63_df++;
+				char _b[384];
+				sceClibSnprintf( _b, sizeof(_b), "[VITA_HDR] %s DATA-UNSERIALIZE FAIL rawRead=%d need=%d bufSize=%d w=%d h=%d fmt=%d mips=%d depth=%d heap=%dKB\n",
+					pName ? pName : "(null)", nBytesRead, nFileSize, buf.Size(),
+					(*ppOutVtfTexture)->Width(), (*ppOutVtfTexture)->Height(),
+					(int)(*ppOutVtfTexture)->Format(), (*ppOutVtfTexture)->MipCount(), (*ppOutVtfTexture)->Depth(),
+					vita_heap_max_free()/1024 );
+				vita_log_write( _b );
+			}
+		}
+#endif
 		Warning( "Error reading texture data \"%s\"\n", pCacheFileName );
 	}
 

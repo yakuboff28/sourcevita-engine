@@ -18,6 +18,11 @@
 #include "gl_lightmap.h"
 #include "r_local.h"
 #include "gl_matsysiface.h"
+
+#if defined(PSVITA)
+extern "C" void vita_log_write(const char *msg);
+extern "C" int sceClibSnprintf(char *buf, unsigned int n, const char *fmt, ...);
+#endif
 #include "gl_rsurf.h"
 #include "materialsystem/imesh.h"
 #include "materialsystem/ivballoctracker.h"
@@ -280,9 +285,24 @@ public:
 
 	void Init( int nSurfaces )
 	{
-		m_SortList.Init(materials->GetNumSortIDs(), 512);
+		int nSortIDs = materials->GetNumSortIDs();
+#if defined(PSVITA)
+		// Phase 1 Step 1c (real-HW 2026-07-31): on Vita the client signon path
+		// never reaches SIGNONSTATE_NEW, so R_LevelInit -> R_LoadWorldGeometry
+		// -> MaterialSystem_RegisterLightmapSurfaces never runs and
+		// materials->GetNumSortIDs() stays 0. The surfaces DO carry valid
+		// MSurf_MaterialSortID values (assigned by the BSP loader), and the
+		// alpha sort lists already work with g_MaxLeavesVisible=512. Fall back
+		// to g_MaxLeavesVisible so the opaque m_SortList gets enough groups for
+		// the real surface sort IDs (observed up to ~359 < 512).
+		if (nSortIDs <= 0)
+		{
+			nSortIDs = g_MaxLeavesVisible;
+		}
+#endif
+		m_SortList.Init(nSortIDs, 512);
 		m_AlphaSortList.Init( g_MaxLeavesVisible, 64 );
-		m_DispSortList.Init(materials->GetNumSortIDs(), 32);
+		m_DispSortList.Init(nSortIDs, 32);
 		m_DispAlphaSortList.Init( g_MaxLeavesVisible, 32 );
 		m_VisitedSurfs.Resize( nSurfaces );
 		m_bSkyVisible = false;
@@ -822,6 +842,20 @@ void Shader_DrawChainsStatic( const CMSurfaceSortList &sortList, int nSortGroup,
 	CMatRenderContextPtr pRenderContext( materials );
 
 	//PIXEVENT( pRenderContext, "Shader_DrawChainsStatic" );
+
+#if defined(PSVITA)
+	// Probe (Phase 1 Step 1c): if count==0 the sort lists are empty -> no draws.
+	{
+		static int s_drawLogged = 0;
+		if (s_drawLogged < 4) {
+			char _b[192];
+			sceClibSnprintf(_b, sizeof(_b), "[VITA] DrawChainsStatic group=%d count=%d nMaxIdx=%d\n",
+				nSortGroup, count, pRenderContext->GetMaxIndicesToRender());
+			vita_log_write(_b);
+			s_drawLogged++;
+		}
+	}
+#endif
 
 	int nMaxIndices = pRenderContext->GetMaxIndicesToRender();
 	while ( listIndex < count )

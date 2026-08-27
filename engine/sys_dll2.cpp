@@ -29,6 +29,7 @@
 #include <psp2/kernel/clib.h>
 extern "C" void vita_log_write(const char *msg);
 extern "C" void vita_screen_color(float r, float g, float b);
+extern "C" void vita_enable_antifrag(void);
 #endif
 
 #include <stdarg.h>
@@ -1554,6 +1555,13 @@ bool CEngineAPI::MainLoop()
 {
 #ifdef PSVITA
 	vita_log_write("[VITA] CEngineAPI::MainLoop entered\n");
+	// Anti-fragmentation allocator is NOT enabled here — it is enabled later,
+	// once the map load finishes inside CHostState::State_NewGame()
+	// (host_state.cpp). The whole boot + map-load path (VPK init, Host_Init,
+	// sv.SpawnServer) must run the committed a0d7128c allocator: the runtime
+	// park/dfq_reuse path corrupts CUtlFilenameSymbolTable's string pool under
+	// heavy mapload realloc churn (garbage bucket chain -> V_stricmp reading a
+	// stale m_Elements[].pString, DFAR=0x1f1 during sv.SpawnServer).
 #endif
 
 bool bIdle = true;

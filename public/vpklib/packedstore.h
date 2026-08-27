@@ -239,7 +239,15 @@ public:
 
 	// cache 64 MB total
 	static const int k_nCacheBuffersToKeep = 4;
+#if defined(PSVITA)
+	// Phase 1 Step 1c (2026-07-31): shrink VPK read cache from 1MB to 256KB on
+	// Vita. 13 VPKs x 1MB = 13MB held permanently in read-cache buffers; the
+	// render path (R_LoadWorldGeometry static meshes + textures) OOMs at 1MB
+	// allocs (max_free ~680KB). 256KB still cache-friendly for BSP lump reads.
+	static const int k_cubCacheBufferSize = 0x00040000; // 256KB
+#else
 	static const int k_cubCacheBufferSize = 0x00100000; // 1MB
+#endif
 	static const int k_nCacheBufferMask = 0x7FF00000;
 
 	CThreadRWLock m_rwlock;

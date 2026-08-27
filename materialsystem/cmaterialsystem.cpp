@@ -33,6 +33,14 @@
 // NOTE: This must be the last file included!!!
 #include "tier0/memdbgon.h"
 
+#if defined(PSVITA)
+// Declared in materialsystem/shaderapidx9/shadershadowdx8.cpp.
+// Re-runs CShaderShadowDX8::Init() at runtime so m_pHardwareConfig is cached
+// from g_pHWConfig (which is only valid after all static ctors + Connect).
+extern "C" void vita_shader_shadow_init(void);
+extern "C" void vita_log_write(const char *msg);
+#endif
+
 #ifdef POSIX
 #define _finite finite
 #endif
@@ -684,6 +692,15 @@ bool CMaterialSystem::Connect( CreateInterfaceFn factory )
 	{
 		return false;
 	}
+
+#if defined(PSVITA)
+	// The CShaderShadowDX8 static's m_pHardwareConfig is cached by Init().
+	// On Vita, ShaderShadow()->Init() is never reached through the normal
+	// device-init path, and a static-constructor-time Init() would be wiped
+	// by the C++ ctor (runs at default priority AFTER lower-priority ctors).
+	// Do it here instead: all static ctors have run, and g_pHWConfig is valid.
+	vita_shader_shadow_init();
+#endif
 	
 #if !defined(DEDICATED)
 #if defined( USE_SDL )
@@ -1050,7 +1067,7 @@ bool CMaterialSystem::IsRenderThreadSafe( )
 
 bool CMaterialSystem::AllowThreading( bool bAllow, int nServiceThread )
 {
-#if defined(DEDICATED)
+#if defined(DEDICATED) || defined(PSVITA)
 	return false;
 #else
 	if ( CommandLine()->ParmValue( "-threads", 2 ) < 2 ) // if -threads specified on command line to restrict all the pools then obey and not turn on QMS
@@ -1302,6 +1319,9 @@ void CMaterialSystem::ForceSingleThreaded()
 //-----------------------------------------------------------------------------
 bool CMaterialSystem::SetMode( void* hwnd, const MaterialSystem_Config_t &config )
 {
+#if defined( PSVITA )
+	vita_log_write( "[VITA] CMaterialSystem::SetMode: entered" );
+#endif
 	Assert( m_bGeneratedConfig );
 
 	ForceSingleThreaded();
@@ -1319,7 +1339,12 @@ bool CMaterialSystem::SetMode( void* hwnd, const MaterialSystem_Config_t &config
 
 	bool bOk = g_pShaderAPI->SetMode( hwnd, m_nAdapter, info );
 	if ( !bOk )
+	{
+#if defined( PSVITA )
+		vita_log_write( "[VITA] CMaterialSystem::SetMode: g_pShaderAPI->SetMode FAILED" );
+#endif
 		return false;
+	}
 	
 #if defined( USE_SDL )
 	uint width = info.m_DisplayMode.m_nWidth;
@@ -1798,7 +1823,13 @@ static ConVar mat_phong(			"mat_phong", "1" );
 static ConVar mat_parallaxmap(		"mat_parallaxmap", "1", FCVAR_HIDDEN | FCVAR_ALLOWED_IN_COMPETITIVE );
 static ConVar mat_reducefillrate(	"mat_reducefillrate", "0", FCVAR_ALLOWED_IN_COMPETITIVE );
 
-static ConVar mat_picmip(			"mat_picmip", "0", FCVAR_ARCHIVE, "", true, -32, true, 8 );
+static ConVar mat_picmip(			"mat_picmip", 
+#ifdef PSVITA
+	"2",
+#else
+	"0",
+#endif
+	FCVAR_ARCHIVE, "", true, -32, true, 8 );
 static ConVar mat_slopescaledepthbias_normal( "mat_slopescaledepthbias_normal", "0.0f", FCVAR_CHEAT );
 static ConVar mat_depthbias_normal( "mat_depthbias_normal", "0.0f", FCVAR_CHEAT | FCVAR_ALLOWED_IN_COMPETITIVE );
 static ConVar mat_slopescaledepthbias_decal( "mat_slopescaledepthbias_decal", "-0.5", FCVAR_CHEAT );		// Reciprocals of these biases sent to API

@@ -129,7 +129,10 @@ void V_Shutdown( void )
 #include "render.h"
 #include "client.h"
 #include "host.h"
+#include "icliententitylist.h"
+#include "icliententity.h"
 extern IRender *g_EngineRenderer;
+extern IClientEntityList *entitylist;
 
 static void V_RenderView_PSVITA(vrect_t *scr_vrect)
 {
@@ -145,12 +148,42 @@ static void V_RenderView_PSVITA(vrect_t *scr_vrect)
 	viewSetup.m_bDoBloomAndToneMapping = false;
 	viewSetup.m_eStereoEye = STEREO_EYE_MONO;
 	viewSetup.m_bOrtho = false;
+#ifdef PSVITA
+	// v52: kill the 2621e88a placeholder camera (origin 0,0,0). Client signon
+	// never completes on Vita (g_ClientDLL == NULL), so the camera defaulted to
+	// the world origin and the whole background01 panorama (spawn -2856,-1656,0)
+	// sat outside the GPU frustum -> 0 fragments -> black FBO. Use the map's
+	// real spawn point parsed from the BSP entity string in host_state.cpp.
+	extern Vector g_vita_spawn_origin;
+	extern QAngle g_vita_spawn_angles;
+	extern bool g_vita_spawn_valid;
+	if (g_vita_spawn_valid)
+	{
+		viewSetup.origin = g_vita_spawn_origin;
+		viewSetup.origin.z += 64.0f; // Eye height above feet
+		viewSetup.angles = g_vita_spawn_angles;
+	}
+	else
+	{
+		// Fallback: catapult the camera onto the City-17 panorama platform
+		viewSetup.origin.Init(-2856.0f, -1656.0f, 64.0f);
+		viewSetup.angles.Init(0.0f, 45.0f, 0.0f);
+	}
+#else
 	viewSetup.origin.Init(0, 0, 0);
 	viewSetup.angles.Init(0, 0, 0);
+#endif
 
 	if (cl.m_nSignonState >= SIGNONSTATE_FULL)
 	{
 		viewSetup.angles = cl.viewangles;
+		// Get the actual player position from the entity list
+		IClientEntity *localPlayer = entitylist ? entitylist->GetClientEntity(cl.m_nPlayerSlot + 1) : NULL;
+		if (localPlayer)
+		{
+			viewSetup.origin = localPlayer->GetAbsOrigin();
+			viewSetup.origin.z += 64.0f; // Eye height above feet
+		}
 	}
 
 	g_EngineRenderer->SetMainView(viewSetup.origin, viewSetup.angles);
@@ -178,6 +211,14 @@ static void V_RenderView_PSVITA(vrect_t *scr_vrect)
 				DRAWWORLDLISTS_DRAW_SKYBOX |
 				DRAWWORLDLISTS_DRAW_CLIPSKYBOX,
 				0);
+			// CRITICAL (2026-07-31): CWorldRenderList is a refcounted pool object
+			// (FindOrCreateList -> g_Pool.GetObject() + AddRef on reuse). Without
+			// Release(), the refcount never hits 0, OnFinalRelease() never runs,
+			// the list never returns to g_Pool, and EVERY frame allocates a fresh
+			// CWorldRenderList (4 sort lists + 32KB visited bitvec ~50KB) that is
+			// leaked. That was the ~51KB/frame max_free drip -> OOM at frame ~750
+			// (real-HW 2026-07-31 v6). Release() returns it to the pool for reuse.
+			pWorldList->Release();
 #ifdef PSVITA
 			printf("[VITA_0x14] After DrawWorldLists\n");
 #endif

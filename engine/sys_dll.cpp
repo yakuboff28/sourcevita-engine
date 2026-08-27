@@ -1121,13 +1121,28 @@ int Sys_InitGame( CreateInterfaceFn appSystemFactory, const char* pBaseDir, void
 	vita_log_write("[VITA] Sys_InitGame -> Host_Init\n");
 #endif
 TRACEINIT( Host_Init( s_bIsDedicated ), Host_Shutdown() );
+#ifdef PSVITA
+	{ char _b[160]; sceClibSnprintf(_b, sizeof(_b), "[VITA] Sys_InitGame -> Host_Init returned, host_initialized=%d\n", host_initialized ? 1 : 0); vita_log_write(_b); }
+#endif
 if ( !host_initialized )
 	{
 return 0;
 	}
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> Sys_InitAuthentication\n");
+#endif
 TRACEINIT( Sys_InitAuthentication(), Sys_ShutdownAuthentication() );
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> MapReslistGenerator_BuildMapList\n");
+#endif
 MapReslistGenerator_BuildMapList();
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> BuildMinidumpComment\n");
+#endif
 BuildMinidumpComment( NULL, false );
+#ifdef PSVITA
+	vita_log_write("[VITA] Sys_InitGame -> returning 1\n");
+#endif
 return 1;
 }
 

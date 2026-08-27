@@ -10,6 +10,10 @@
 #include "SDL_syswm.h"
 #endif
 
+#if defined( PSVITA )
+extern "C" void vita_log_write( const char *msg );
+#endif
+
 #if defined( _WIN32 ) && !defined( _X360 )
 #include "winlite.h"
 #elif defined(POSIX)
@@ -861,6 +865,10 @@ void CVideoMode_Common::DrawStartupGraphic()
 {
     if ( IsX360() )
         return;
+
+#if defined(PSVITA)
+	return;
+#endif
 
 	char debugstartup = CommandLine()->FindParm("-debugstartupscreen");
 
@@ -2443,8 +2451,19 @@ bool CVideoMode_MaterialSystem::SetMode( int nWidth, int nHeight, bool bWindowed
     {
 		//Debugger();
 		
+#if defined( PSVITA )
+        vita_log_write( "[VITA] SetMode: calling materials->SetMode (device creation)" );
+#endif
         if ( !materials->SetMode( (void*)game->GetMainDeviceWindow(), config ) )
+        {
+#if defined( PSVITA )
+            vita_log_write( "[VITA] SetMode: materials->SetMode FAILED (device not created)" );
+#endif
             return false;
+        }
+#if defined( PSVITA )
+        vita_log_write( "[VITA] SetMode: materials->SetMode OK (device created)" );
+#endif
 
         m_bSetModeOnce = true;
 

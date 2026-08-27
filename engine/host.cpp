@@ -4435,8 +4435,8 @@ host_checkheap = CommandLine()->FindParm( "-heapcheck" ) ? true : false;
 	// Force-load a map for Vita testing
 	vita_screen_color(0.8f, 0.4f, 0.0f);
 	vita_reserve_for_mapload();
-	HostState_NewGame( "d1_trainstation_01", false, false );
-	vita_log_write("[VITA] HostState_NewGame(d1_trainstation_01) called\n");
+	HostState_NewGame( "background01", false, false );
+	vita_log_write("[VITA] HostState_NewGame(background01) called\n");
 	vita_release_after_mapload();
 	vita_screen_color(0.0f, 1.0f, 0.0f);
 #endif

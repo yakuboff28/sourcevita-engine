@@ -3284,6 +3284,10 @@ void ConnectMDLCacheNotify( )
 
 void DisconnectMDLCacheNotify( )
 {
+#ifdef PSVITA
+	if ( !g_pMDLCache )
+		return;
+#endif
 	g_pMDLCache->SetCacheNotify( NULL );
 }
 

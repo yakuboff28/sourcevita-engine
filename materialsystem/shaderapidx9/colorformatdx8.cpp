@@ -17,6 +17,11 @@
 #include "tier1/strtools.h"
 #include "shaderdevicedx8.h"
 
+#if defined( PSVITA )
+extern "C" void vita_log_write(const char *msg);
+#include <psp2/kernel/clib.h>
+#endif
+
 
 // Must be last
 #include "tier0/memdbgon.h"
@@ -368,6 +373,25 @@ void InitializeColorInformation( UINT displayAdapter, D3DDEVTYPE deviceType,
 	g_DeviceType = deviceType;
 	g_DeviceFormat = displayFormat;
 
+#if defined( PSVITA )
+	// v58 probe: does InitializeColorInformation even run, and with what displayFormat?
+	// If g_DeviceFormat == IMAGE_FORMAT_UNKNOWN (-1) here, GetCurrentModeInfo produced a
+	// bad format (likely GetAdapterDisplayMode failed on Vita) -> every table lookup below
+	// falls into the CheckDeviceFormat default case -> g_D3DColorFormat stays all-UNKNOWN.
+	{
+		static int _v58_col = 0;
+		if ( _v58_col < 4 )
+		{
+			_v58_col++;
+			char _mbuf[256];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_COL] ENTER #%d adapter=%u devtype=%d dispfmt=%d (imgfmt, -1=UNKNOWN)\n",
+				_v58_col, (unsigned)displayAdapter, (int)deviceType, (int)displayFormat );
+			vita_log_write( _mbuf );
+		}
+	}
+#endif
+
 	int fmt = 0;
 	while ( fmt < NUM_IMAGE_FORMATS )
 	{
@@ -384,6 +408,30 @@ void InitializeColorInformation( UINT displayAdapter, D3DDEVTYPE deviceType,
 		}
 		++fmt;
 	}
+
+#if defined( PSVITA )
+	// v58 probe: the actual color table values. BGR888[0][0][1] is the entry the stub
+	// path reads (ComputeActualFormat -> GetNearestSupportedFormat(BGR888,filterable)).
+	// DXT1[0][0][0] decides D3DSupportsCompressedTextures(). If these are all D3DFMT_UNKNOWN
+	// (0), InitializeColorInformation ran with a broken g_DeviceFormat (see ENTER above).
+	{
+		static int _v58_colt = 0;
+		if ( _v58_colt < 4 )
+		{
+			_v58_colt++;
+			char _mbuf[256];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_COL] table #%d BGR888[0001]=0x%x BGRA8888[0001]=0x%x DXT1[0000]=0x%x DXT5[0000]=0x%x RGBA8888[0100]=0x%x\n",
+				_v58_colt,
+				(unsigned)g_D3DColorFormat[IMAGE_FORMAT_BGR888][0][0][1],
+				(unsigned)g_D3DColorFormat[IMAGE_FORMAT_BGRA8888][0][0][1],
+				(unsigned)g_D3DColorFormat[IMAGE_FORMAT_DXT1][0][0][0],
+				(unsigned)g_D3DColorFormat[IMAGE_FORMAT_DXT5][0][0][0],
+				(unsigned)g_D3DColorFormat[IMAGE_FORMAT_RGBA8888][0][1][0] );
+			vita_log_write( _mbuf );
+		}
+	}
+#endif
 
 	// Check the depth formats
     HRESULT hr = D3D()->CheckDeviceFormat( 

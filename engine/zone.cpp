@@ -142,7 +142,7 @@ void Memory_Init( void )
     // 64-bit. Perhaps because of larger pointer sizes.
     int nMaxBytes = 128*1024*1024;
 #else
-	int nMaxBytes = 32*1024*1024;
+	int nMaxBytes = 24*1024*1024;
 #endif
 	const int nMinCommitBytes = 0x8000;
 #ifndef HUNK_USE_16MB_PAGE

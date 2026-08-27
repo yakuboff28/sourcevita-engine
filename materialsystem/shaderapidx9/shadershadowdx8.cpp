@@ -834,6 +834,10 @@ void CShaderShadowDX8::EnableSRGBWrite( bool bEnable )
 //-----------------------------------------------------------------------------
 void CShaderShadowDX8::EnableVertexBlend( bool bEnable )
 {
+#if defined(PSVITA)
+	if (!this) return;
+	if (!m_pHardwareConfig) return;
+#endif
 	// Activate/deactivate skinning. Indexed blending is automatically
 	// enabled if it's available for this hardware. When blending is enabled,
 	// we allocate enough room for 3 weights (max allowed)
@@ -1824,3 +1828,10 @@ void CShaderShadowDX8::SetDiffuseMaterialSource( ShaderMaterialSource_t material
 			materialSource == SHADER_MATERIALSOURCE_COLOR2 );
 	m_ShadowState.m_DiffuseMaterialSource = ( D3DMATERIALCOLORSOURCE )materialSource;
 }
+
+#ifdef PSVITA
+extern "C" void vita_shader_shadow_init(void)
+{
+	g_ShaderShadow.Init();
+}
+#endif

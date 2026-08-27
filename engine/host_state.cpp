@@ -10,6 +10,8 @@
 #ifdef PSVITA
 #include <psp2/kernel/clib.h>
 extern "C" void vita_log_write(const char *msg);
+extern "C" void vita_enable_antifrag(void);
+extern "C" void vita_log_flush(void);
 #endif
 #include "eiface.h"
 #include "quakedef.h"
@@ -49,6 +51,116 @@ extern "C" void vita_log_write(const char *msg);
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
+
+#ifdef PSVITA
+// v52 camera-spawn recovery: V_RenderView_PSVITA defaulted the camera to the
+// world origin (0,0,0) because client signon never completes on Vita
+// (g_ClientDLL == NULL), so the whole background01 panorama (spawn
+// -2856,-1656,0) sat outside the GPU frustum -> 0 fragments -> black FBO.
+// Parse info_player_start from the already-loaded BSP entity string once after
+// map load and point the render camera there.
+Vector g_vita_spawn_origin( 0, 0, 0 );
+QAngle g_vita_spawn_angles( 0, 0, 0 );
+bool g_vita_spawn_valid = false;
+
+void vita_find_spawn_point( void )
+{
+	g_vita_spawn_valid = false;
+	extern char *CM_EntityString( void );
+	char *pStr = CM_EntityString();
+	if ( !pStr )
+	{
+		vita_log_write( "[VITA] spawn: CM_EntityString NULL\n" );
+		return;
+	}
+
+	Vector vOrigin( 0, 0, 0 );
+	QAngle vAngles( 0, 0, 0 );
+	bool bHasOrigin = false, bHasAngles = false;
+
+	// walk { } entity blocks (entities never nest)
+	char *p = pStr;
+	while ( *p )
+	{
+		while ( *p && *p != '{' )
+			p++;
+		if ( !*p )
+			break;
+		char *pBlock = p + 1;
+		char *pEnd = pBlock;
+		while ( *pEnd && *pEnd != '}' )
+			pEnd++;
+		if ( !*pEnd )
+			break;
+
+		char block[ 2048 ];
+		int blen = pEnd - pBlock;
+		if ( blen >= (int)sizeof( block ) )
+			blen = (int)sizeof( block ) - 1;
+		memcpy( block, pBlock, blen );
+		block[ blen ] = 0;
+
+		if ( strstr( block, "info_player_start" ) )
+		{
+			const char *por = strstr( block, "\"origin\"" );
+			if ( por )
+			{
+				const char *vq = strchr( por + 8, '"' );
+				if ( vq )
+				{
+					const char *vend = strchr( vq + 1, '"' );
+					if ( vend )
+					{
+						char val[ 128 ];
+						int vlen = vend - ( vq + 1 );
+						if ( vlen >= (int)sizeof( val ) )
+							vlen = (int)sizeof( val ) - 1;
+						memcpy( val, vq + 1, vlen );
+						val[ vlen ] = 0;
+						if ( sscanf( val, "%f %f %f", &vOrigin.x, &vOrigin.y, &vOrigin.z ) == 3 )
+							bHasOrigin = true;
+					}
+				}
+			}
+			const char *pang = strstr( block, "\"angles\"" );
+			if ( pang )
+			{
+				const char *vq = strchr( pang + 8, '"' );
+				if ( vq )
+				{
+					const char *vend = strchr( vq + 1, '"' );
+					if ( vend )
+					{
+						char val[ 128 ];
+						int vlen = vend - ( vq + 1 );
+						if ( vlen >= (int)sizeof( val ) )
+							vlen = (int)sizeof( val ) - 1;
+						memcpy( val, vq + 1, vlen );
+						val[ vlen ] = 0;
+						if ( sscanf( val, "%f %f %f", &vAngles.x, &vAngles.y, &vAngles.z ) == 3 )
+							bHasAngles = true;
+					}
+				}
+			}
+			g_vita_spawn_origin = bHasOrigin ? vOrigin : g_vita_spawn_origin;
+			g_vita_spawn_angles = bHasAngles ? vAngles : g_vita_spawn_angles;
+			g_vita_spawn_valid = true;
+			{
+				char _b[ 192 ];
+				sceClibSnprintf( _b, sizeof( _b ), "[VITA] spawn: info_player_start origin=(%.1f %.1f %.1f) angles=(%.1f %.1f %.1f)\n",
+					(double)vOrigin.x, (double)vOrigin.y, (double)vOrigin.z,
+					(double)vAngles.x, (double)vAngles.y, (double)vAngles.z );
+				vita_log_write( _b );
+			}
+			return;
+		}
+
+		p = pEnd + 1;
+	}
+
+	vita_log_write( "[VITA] spawn: info_player_start NOT FOUND in entity string\n" );
+}
+#endif
 
 extern bool		g_bAbortServerSet;
 #ifndef SWDS
@@ -366,6 +478,47 @@ void CHostState::State_NewGame()
 				// (signon flow never completes on Vita because g_ClientDLL is NULL)
 				extern void SCR_EndLoadingPlaque(void);
 				SCR_EndLoadingPlaque();
+				// Map load is COMPLETE. Enable the anti-fragmentation allocator
+				// phase now: everything up to here (VPK init, Host_Init,
+				// sv.SpawnServer) ran the committed a0d7128c allocator, which is
+				// proven through the whole mapload. The runtime park/dfq_reuse
+				// path corrupts CUtlFilenameSymbolTable's string pool during the
+				// heavy mapload realloc churn (garbage bucket chain -> V_stricmp
+				// reading stale m_Elements[].pString, DFAR=0x1f1 inside
+				// sv.SpawnServer). Anti-frag stays active for the whole frame
+				// loop, which is exactly where the frame ~900 dlmalloc OOM lives.
+				vita_enable_antifrag();
+				vita_log_flush();
+				// Phase 1 Step 1c (real-HW 2026-07-31): on Vita the client signon
+				// path never reaches SIGNONSTATE_NEW, so R_LevelInit ->
+				// R_LoadWorldGeometry (which assigns MSurf_MaterialSortID via
+				// RegisterLightmapSurfaces and builds materialSortInfoArray +
+				// g_WorldStaticMeshes via CreateSortinfo/WorldStaticMeshCreate)
+				// NEVER ran. Without it materials->GetNumSortIDs() stays 0, the
+				// opaque m_SortList gets 0 groups, every surface is dropped in
+				// AddSurfaceToTail, DrawChainsStatic sees count=0 -> draws=0 ->
+				// black screen. Call it directly now that Host_NewGame succeeded
+				// (host_state.worldmodel + worldbrush are set).
+			{
+				// v102: R_ResetLightStyles MUST run before R_LoadWorldGeometry.
+				// On PC this happens via R_LevelInit in the signon path (client.cpp),
+				// but on PSVITA the signon path is skipped, so d_lightstylevalue[]
+				// stays at its zero-initialized value (0) when lightmap accumulation
+				// runs inside R_LoadWorldGeometry -> AddSurfaceToTail ->
+				// R_BuildLightMap. With d_lightstylevalue[0]=0, the early-out in
+				// AccumulateLightstyles skips every sample -> lightmap is all-black.
+				// R_ResetLightStyles sets all 256 entries to 264, which is the
+				// "fully lit" default that Source uses when no lightstyle animation
+				// is active.
+				extern void R_ResetLightStyles( void );
+				extern void R_LoadWorldGeometry( bool bDXChange = false );
+				R_ResetLightStyles();
+				R_LoadWorldGeometry( false );
+			}
+				// v52: parse the map's spawn point (info_player_start) from the
+				// already-loaded BSP entity string so V_RenderView_PSVITA can
+				// point the camera there instead of the (0,0,0) placeholder.
+				vita_find_spawn_point();
 #endif
 				// succesfully started the new game
 				SetState( HS_RUN, true );

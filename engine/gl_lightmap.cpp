@@ -27,6 +27,11 @@
 #include "cl_main.h"
 #include "materialsystem/imaterial.h"
 
+#if defined(PSVITA)
+#include <psp2/kernel/clib.h>
+extern "C" void vita_log_write(const char *msg);
+#endif
+
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
@@ -1186,6 +1191,43 @@ void R_BuildLightMapGuts( dlight_t *pLights, SurfaceHandle_t surfID, const matri
 	bool hasBumpmap = SurfHasBumpedLightmaps( surfID );
 	bool hasLightmap = SurfHasLightmap( surfID );
 
+#if defined(PSVITA)
+	{
+		static int _v101_cnt = 0;
+		if( _v101_cnt < 16 )
+		{
+			_v101_cnt++;
+			char _mbuf[512];
+			int idx = MSurf_Index(surfID);
+			unsigned char sty0 = pLighting->m_nStyles[0];
+			unsigned char sty1 = pLighting->m_nStyles[1];
+			unsigned char sty2 = pLighting->m_nStyles[2];
+			unsigned char sty3 = pLighting->m_nStyles[3];
+			float fsv0 = ( sty0 != 255 ) ? (float)d_lightstylevalue[sty0] * (1.0f / 264.0f) : -1.0f;
+			float fsv1 = ( sty1 != 255 ) ? (float)d_lightstylevalue[sty1] * (1.0f / 264.0f) : -1.0f;
+			float fsv2 = ( sty2 != 255 ) ? (float)d_lightstylevalue[sty2] * (1.0f / 264.0f) : -1.0f;
+			float fsv3 = ( sty3 != 255 ) ? (float)d_lightstylevalue[sty3] * (1.0f / 264.0f) : -1.0f;
+			sceClibSnprintf(_mbuf, sizeof(_mbuf),
+				"[V101] #%d idx=%d sz=%d hasLM=%d hasBump=%d needLM=%d needBump=%d "
+				"lightData=%p pSamp=%p "
+				"sty=[%d,%d,%d,%d] fsv=[%.3f,%.3f,%.3f,%.3f] "
+				"blPre=[%.4f,%.4f,%.4f] dlv=[%d,%d,%d,%d]",
+				_v101_cnt, idx, size,
+				(int)hasLightmap, (int)hasBumpmap,
+				(int)needsLightmap, (int)needsBumpmap,
+				(void*)host_state.worldbrush->lightdata,
+				(void*)pLighting->m_pSamples,
+				(int)sty0, (int)sty1, (int)sty2, (int)sty3,
+				fsv0, fsv1, fsv2, fsv3,
+				(float)blocklights[0][0][0], (float)blocklights[0][0][1],
+				(float)blocklights[0][0][2],
+				d_lightstylevalue[0], d_lightstylevalue[1],
+				d_lightstylevalue[2], d_lightstylevalue[3]);
+			vita_log_write(_mbuf);
+		}
+	}
+#endif
+
 	// clear to no light
 	if( needsLightmap )
 	{
@@ -1202,12 +1244,19 @@ void R_BuildLightMapGuts( dlight_t *pLights, SurfaceHandle_t surfID, const matri
 		}
 	}
 
+#if defined(PSVITA)
+	int _v101_branch = -1; // track which branch we enter
+#endif
+
 	// add all the lightmaps
 	// Here, it's got the data it needs. So use it!
 	if( ( hasLightmap && needsLightmap ) || ( hasBumpmap && needsBumpmap ) )
 	{
 		ComputeLightmapFromLightstyle( pLighting, ( hasLightmap && needsLightmap ),
 			( hasBumpmap && needsBumpmap ), size, hasBumpmap );
+#if defined(PSVITA)
+		_v101_branch = 0;
+#endif
 	}
 	else if( !hasBumpmap && needsBumpmap && hasLightmap )
 	{
@@ -1222,6 +1271,9 @@ void R_BuildLightMapGuts( dlight_t *pLights, SurfaceHandle_t surfID, const matri
 				blocklights[bumpID][i].AsVector3D() = blocklights[0][i].AsVector3D();
 			}
 		}
+#if defined(PSVITA)
+		_v101_branch = 1;
+#endif
 	}
 	else if( needsBumpmap && !hasLightmap )
 	{
@@ -1229,17 +1281,55 @@ void R_BuildLightMapGuts( dlight_t *pLights, SurfaceHandle_t surfID, const matri
 		InitLMSamples( blocklights[1], size, 0.0f );
 		InitLMSamples( blocklights[2], size, 0.0f );
 		InitLMSamples( blocklights[3], size, 0.0f );
+#if defined(PSVITA)
+		_v101_branch = 2;
+#endif
 	}
 	else if( !needsBumpmap && !needsLightmap )
 	{
+#if defined(PSVITA)
+		_v101_branch = 3;
+#endif
 	}
 	else if( needsLightmap && !hasLightmap )
 	{
+#if defined(PSVITA)
+		_v101_branch = 4;
+#endif
 	}
 	else
 	{
 		Assert( 0 );
+#if defined(PSVITA)
+		_v101_branch = 5;
+#endif
 	}
+
+#if defined(PSVITA)
+	{
+		static int _v101b_cnt = 0;
+		if( _v101b_cnt < 16 )
+		{
+			_v101b_cnt++;
+			char _mbuf[384];
+			int idx = MSurf_Index(surfID);
+			int sz = ComputeLightmapSize( surfID );
+			sceClibSnprintf(_mbuf, sizeof(_mbuf),
+				"[V101B] #%d idx=%d branch=%d "
+				"blPost=[%.6f,%.6f,%.6f] "
+				"bl1Post=[%.6f,%.6f,%.6f] "
+				"bl2Post=[%.6f,%.6f,%.6f]",
+				_v101b_cnt, idx, _v101_branch,
+				(float)blocklights[0][0][0], (float)blocklights[0][0][1],
+				(float)blocklights[0][0][2],
+				(float)blocklights[1][0][0], (float)blocklights[1][0][1],
+				(float)blocklights[1][0][2],
+				(float)blocklights[2][0][0], (float)blocklights[2][0][1],
+				(float)blocklights[2][0][2]);
+			vita_log_write(_mbuf);
+		}
+	}
+#endif
 
 	// add all the dynamic lights
 	if ( dlightMask && (needsLightmap || needsBumpmap) )

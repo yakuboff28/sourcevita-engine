@@ -483,9 +483,9 @@ struct alignas(16) VTFFileHeaderV7_1_t
 	VectorAligned	reflectivity;
 
 	float			bumpScale;
-	ImageFormat		imageFormat;
+	int				imageFormat;
 	unsigned char	numMipLevels;
-	ImageFormat		lowResImageFormat;
+	int				lowResImageFormat;
 	unsigned char	lowResImageWidth;
 	unsigned char	lowResImageHeight;	
 };
@@ -509,9 +509,9 @@ struct alignas(16) VTFFileHeaderV7_2_t
 	VectorAligned	reflectivity;
 
 	float			bumpScale;
-	ImageFormat		imageFormat;
+	int				imageFormat;
 	unsigned char	numMipLevels;
-	ImageFormat		lowResImageFormat;
+	int				lowResImageFormat;
 	unsigned char	lowResImageWidth;
 	unsigned char	lowResImageHeight;	
 	unsigned short depth;
@@ -536,9 +536,9 @@ struct alignas(16) VTFFileHeaderV7_3_t
 	VectorAligned	reflectivity;
 
 	float			bumpScale;
-	ImageFormat		imageFormat;
+	int				imageFormat;
 	unsigned char	numMipLevels;
-	ImageFormat		lowResImageFormat;
+	int				lowResImageFormat;
 	unsigned char	lowResImageWidth;
 	unsigned char	lowResImageHeight;	
 	unsigned short depth;

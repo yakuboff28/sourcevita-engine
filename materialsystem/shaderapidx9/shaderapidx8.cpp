@@ -24,6 +24,10 @@ unrelated to dx9:
 mat_fullbright 1 doesn't work properly on alpha materials in testroom_standards
 */
 #define DISABLE_PROTECTED_THINGS
+#if defined( PSVITA )
+extern "C" void vita_log_write(const char *msg);
+#include <psp2/kernel/clib.h>
+#endif
 #include "shaderapidx8.h"
 #include "shaderapidx8_global.h"
 #include "shadershadowdx8.h"
@@ -2416,6 +2420,9 @@ void CShaderAPIDx8::OnDeviceShutdown()
 //-----------------------------------------------------------------------------
 bool CShaderAPIDx8::SetMode( void* VD3DHWND, int nAdapter, const ShaderDeviceInfo_t &info )
 {
+#if defined( PSVITA )
+	vita_log_write( "[VITA] CShaderAPIDx8::SetMode: entered" );
+#endif
 	//
 	// FIXME: Note that this entire function is backward compat and will go soon
 	//
@@ -2452,17 +2459,32 @@ bool CShaderAPIDx8::SetMode( void* VD3DHWND, int nAdapter, const ShaderDeviceInf
 	actualInfo.m_nDXLevel = g_pShaderDeviceMgr->GetClosestActualDXLevel( nDXLevel );
 
 	if ( !g_pShaderDeviceMgrDx8->ValidateMode( nAdapter, actualInfo ) )
+	{
+#if defined( PSVITA )
+		vita_log_write( "[VITA] CShaderAPIDx8::SetMode: ValidateMode FAILED" );
+#endif
 		return false;
+	}
 
 	g_pShaderAPI = this;
 	g_pShaderDevice = this;
 	g_pShaderShadow = ShaderShadow();
 	bool bOk = InitDevice( VD3DHWND, nAdapter, actualInfo );
 	if ( !bOk )
+	{
+#if defined( PSVITA )
+		vita_log_write( "[VITA] CShaderAPIDx8::SetMode: InitDevice FAILED" );
+#endif
 		return false;
+	}
 
 	if ( !OnDeviceInit() )
+	{
+#if defined( PSVITA )
+		vita_log_write( "[VITA] CShaderAPIDx8::SetMode: OnDeviceInit FAILED" );
+#endif
 		return false;
+	}
 
 	if ( bRestoreNeeded && IsPC() )
 	{
@@ -6858,6 +6880,25 @@ inline bool CShaderAPIDx8::WouldBeOverTextureLimit( ShaderAPITextureHandle_t hTe
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::SetTextureState( Sampler_t sampler, ShaderAPITextureHandle_t hTexture, bool force )
 {
+#if defined( PSVITA )
+	// v57 probe: what does the engine bind on draw-time? INVALID vs real handle.
+	// If every call is INVALID -> engine has no world textures at all. If valid
+	// handles arrive but SetSamplerTex (vitaGL) stays silent, GetD3DTexture
+	// returns NULL (stale/m_tex==NULL) or CreateD3DTexture failed to back it.
+	{
+		static int _v57_sts = 0;
+		if ( _v57_sts < 96 )
+		{
+			_v57_sts++;
+			char _mbuf[256];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_STS] SetTextureState sam=%d hTex=%d INVALID=%d force=%d\n",
+				(int)sampler, (int)hTexture, (int)(hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE), (int)force );
+			vita_log_write(_mbuf);
+		}
+	}
+#endif
+
 	// Get the dynamic texture info
 	SamplerState_t &samplerState = SamplerState( sampler );
 
@@ -7288,6 +7329,26 @@ void CShaderAPIDx8::CreateTextures(
 	TM_ZONE_DEFAULT( TELEMETRY_LEVEL0 );
 
 	LOCK_SHADERAPI();
+
+#if defined( PSVITA )
+	// v57 probe: does the engine even reach CreateTextures for world VTF?
+	// 13 RTs exist in v56; if world textures (DXT, big, pDebugName!=NULL)
+	// never arrive here, the killer is upstream (VTF load / material system).
+	// Logs size/format/flags/name so a real world texture is unmistakable.
+	{
+		static int _v57_ctex = 0;
+		if ( _v57_ctex < 192 )
+		{
+			_v57_ctex++;
+			char _mbuf[512];
+			sceClibSnprintf( _mbuf, sizeof(_mbuf),
+				"[VITA_CTEX] #%d cnt=%d %dx%dx%d fmt=%d mips=%d flags=0x%X name=%s\n",
+				_v57_ctex, count, width, height, depth, (int)dstImageFormat, numMipLevels,
+				creationFlags, pDebugName ? pDebugName : "(null)" );
+			vita_log_write(_mbuf);
+		}
+	}
+#endif
 
 	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - PostLock", __FUNCTION__ );
 
@@ -8283,7 +8344,15 @@ void CShaderAPIDx8::TexUnlock( )
 		IDirect3DBaseTexture *pTex = GetModifyTexture();
 #ifdef PSVITA
 		if ( !pTex )
+		{
+			// v89: CRITICAL FIX — the old guard returned WITHOUT clearing
+			// m_ModifyTextureLockedLevel, causing a DEADLOCK: the next
+			// TexLock sees locked level >= 0 and silently fails (nested
+			// lock), so UpdateLightmap never uploads lightmap data to GPU.
+			// Fix: clear the lock state so the next lock/unlock cycle works.
+			m_ModifyTextureLockedLevel = -1;
 			return;
+		}
 #endif
 		UnlockTexture( GetModifyTextureHandle(), tex.m_CurrentCopy, pTex,
 			m_ModifyTextureLockedLevel, (D3DCUBEMAP_FACES)m_ModifyTextureLockedFace );
@@ -10834,6 +10903,67 @@ void CShaderAPIDx8::SetVertexShaderModelViewProjAndModelView( void )
 			matView		= GetTransform(MATERIAL_VIEW);
 			matProj		= GetProjectionMatrix();
 			
+#if defined( PSVITA )
+			// v50 Probe 1: dump the matrix INPUTS on the first call (they are
+			// the only thing between a valid MVP and the scrambled slot-4 value
+			// seen at DIP time; multiply+transpose are verified correct).
+			// Then (call >= 2) FORCE a clean RH projection into matProj so the
+			// world renders with a known-valid projection — if texscan2 fills,
+			// the projection input was the sole scrambler.
+			{
+				static int _v50_call = 0;
+				static int _v50_probe = 1;
+				static int _v50_force = 1;
+				char _mbuf[640];
+				float *fM = (float*)&matModel;
+				float *fV = (float*)&matView;
+				float *fP = (float*)&matProj;
+				_v50_call++;
+				if ( _v50_probe )
+				{
+					_v50_probe = 0;
+					sceClibSnprintf( _mbuf, sizeof(_mbuf),
+						"[VITA_MVPX] call=%d matModel=(%f %f %f %f|%f %f %f %f|%f %f %f %f|%f %f %f %f)\n",
+						_v50_call,
+						fM[0],fM[1],fM[2],fM[3],fM[4],fM[5],fM[6],fM[7],
+						fM[8],fM[9],fM[10],fM[11],fM[12],fM[13],fM[14],fM[15] );
+					vita_log_write(_mbuf);
+					sceClibSnprintf( _mbuf, sizeof(_mbuf),
+						"[VITA_MVPX] call=%d matView=(%f %f %f %f|%f %f %f %f|%f %f %f %f|%f %f %f %f)\n",
+						_v50_call,
+						fV[0],fV[1],fV[2],fV[3],fV[4],fV[5],fV[6],fV[7],
+						fV[8],fV[9],fV[10],fV[11],fV[12],fV[13],fV[14],fV[15] );
+					vita_log_write(_mbuf);
+					sceClibSnprintf( _mbuf, sizeof(_mbuf),
+						"[VITA_MVPX] call=%d matProj=(%f %f %f %f|%f %f %f %f|%f %f %f %f|%f %f %f %f)\n",
+						_v50_call,
+						fP[0],fP[1],fP[2],fP[3],fP[4],fP[5],fP[6],fP[7],
+						fP[8],fP[9],fP[10],fP[11],fP[12],fP[13],fP[14],fP[15] );
+					vita_log_write(_mbuf);
+				}
+				if ( _v50_force && _v50_call > 1 )
+				{
+					_v50_force = 0;
+					D3DXMATRIX Pclean;
+					memset( &Pclean, 0, sizeof(Pclean) );
+					// RH projection matching the known-good constants from the
+					// scrambled slot-4 (75deg HFOV, 4:3, near=3, far~8201):
+					// xs=cot(fov/2)=1.303226, ys=xs*640/480=1.737634,
+					// A=far/(far-near)=1.000366, B=-near*far/(far-near)=-3.001099
+					Pclean._11 = 1.303226f;
+					Pclean._22 = 1.737634f;
+					Pclean._33 = 1.000366f;
+					Pclean._34 = 1.0f;
+					Pclean._43 = -3.001099f;
+					sceClibSnprintf( _mbuf, sizeof(_mbuf),
+						"[VITA_MVPX] FORCE clean projection call=%d old_flat(0,5,10,11,14)=(%f %f %f %f %f)\n",
+						_v50_call, fP[0],fP[5],fP[10],fP[11],fP[14] );
+					vita_log_write(_mbuf);
+					matProj = Pclean;
+				}
+			}
+#endif
+			
 			D3DXMatrixMultiply( &modelView, &matModel, &matView );
 			D3DXMatrixMultiply( &transpose, &modelView, &matProj );
 			
@@ -10857,6 +10987,26 @@ void CShaderAPIDx8::SetVertexShaderModelViewProjAndModelView( void )
 		#endif
 		
 		SetVertexShaderConstant( VERTEX_SHADER_MODELVIEWPROJ, transpose, 4 );
+
+#if defined( PSVITA )
+		// v50 Probe 1 (post-transpose): log the EXACT slot-4 value that reaches
+		// m_values[4] on the first call. Compare with the DIP-time [VITA] MVP
+		// dump to prove the constant path is faithful.
+		{
+			static int _v50_post = 1;
+			if ( _v50_post )
+			{
+				_v50_post = 0;
+				char _mbuf[640];
+				float *fT = (float*)&transpose;
+				sceClibSnprintf( _mbuf, sizeof(_mbuf),
+					"[VITA_MVPX] slot4=(%f %f %f %f|%f %f %f %f|%f %f %f %f|%f %f %f %f)\n",
+					fT[0],fT[1],fT[2],fT[3],fT[4],fT[5],fT[6],fT[7],
+					fT[8],fT[9],fT[10],fT[11],fT[12],fT[13],fT[14],fT[15] );
+				vita_log_write(_mbuf);
+			}
+		}
+#endif
 
 		// If we're doing FastClip, the above modelviewproj matrix won't work well for
 		// vertex shaders which compute projPos.z, hence we'll compute a more useful
@@ -11970,7 +12120,15 @@ void CShaderAPIDx8::PerformFullScreenStencilOperation( void )
 void CShaderAPIDx8::ClearBuffers( bool bClearColor, bool bClearDepth, bool bClearStencil, int renderTargetWidth, int renderTargetHeight )
 {
 #ifdef PSVITA
-	printf( "[VITA_TRACE] CShaderAPIDx8::ClearBuffers(c=%d,d=%d,s=%d,w=%d,h=%d)\n", (int)bClearColor, (int)bClearDepth, (int)bClearStencil, renderTargetWidth, renderTargetHeight );
+	{
+		static int _cbc = 0;
+		if (_cbc < 40) {
+			char _cb[160];
+			Q_snprintf(_cb, sizeof(_cb), "[VITA_CLR] CShaderAPIDx8::ClearBuffers(c=%d d=%d s=%d w=%d h=%d)\n", (int)bClearColor, (int)bClearDepth, (int)bClearStencil, renderTargetWidth, renderTargetHeight);
+			vita_log_write(_cb);
+		}
+		_cbc++;
+	}
 #endif
 	LOCK_SHADERAPI();
 	if ( ShaderUtil()->GetConfig().m_bSuppressRendering )
@@ -13325,13 +13483,15 @@ float CShaderAPIDx8::GetLightMapScaleFactor( void ) const
 	}
 }
 
+extern "C" int vita_is_vgl_ready(void);
+
 void CShaderAPIDx8::SetToneMappingScaleLinear( const Vector &scale )
 {
 #ifdef PSVITA
 	printf( "[VITA_GAP] CShaderAPIDx8::SetToneMappingScaleLinear\n" );
-	if ( !g_pHardwareConfig || !g_pShaderDevice )
+	if ( !g_pHardwareConfig || !g_pShaderDevice || !vita_is_vgl_ready() )
 	{
-		printf( "[VITA_GAP] SetToneMappingScaleLinear: g_pHardwareConfig=%p g_pShaderDevice=%p, skipping\n", g_pHardwareConfig, g_pShaderDevice );
+		printf( "[VITA_GAP] SetToneMappingScaleLinear: g_pHardwareConfig=%p g_pShaderDevice=%p vgl_ready=%d, skipping\n", g_pHardwareConfig, g_pShaderDevice, vita_is_vgl_ready() );
 		return;
 	}
 #endif

@@ -109,8 +109,10 @@ SECTIONS
   /* Adjust the address for the data segment.  We want to adjust up to
      the same address within the page on the next page up.  */
   . = ALIGN(CONSTANT (MAXPAGESIZE)) + (. & (CONSTANT (MAXPAGESIZE) - 1));
-  /* Hacky hackity hack. Need this because otherwise data segment is not aligned enough. */
-  . = ALIGN(0x20000);
+  /* Force RW segment past Vita3K's SceLibFios2 (loaded at 0x81CA0000).
+     Without this, SceLibFios2 overlaps .got, .data, and .data.rel.ro,
+     corrupting all GOT entries and static variables. */
+  . = 0x81D00000;
   /* Exception handling  */
   .eh_frame       : ONLY_IF_RW { KEEP (*(.eh_frame)) *(.eh_frame.*) }
   .sframe         : ONLY_IF_RW { *(.sframe) *(.sframe.*) }
